@@ -1,0 +1,154 @@
+const files = 'abcdefgh';
+const ranks = '87654321';
+const glyphs = {
+    WHITE: { P: '♙', R: '♖', B: '♗', k: '♘', Q: '♕', K: '♔' },
+    BLACK: { P: '♟', R: '♜', B: '♝', k: '♞', Q: '♛', K: '♚' },
+};
+
+let game = null;
+let selectedSquare = null;
+let busy = false;
+
+const boardElement = document.querySelector('#board');
+const errorElement = document.querySelector('#error-message');
+
+async function request(path, options = {}) {
+    const response = await fetch(path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options,
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail || 'The request could not be completed.');
+    return body;
+}
+
+function render() {
+    if (!game) return;
+    boardElement.replaceChildren();
+    for (let rankIndex = 0; rankIndex < ranks.length; rankIndex += 1) {
+        for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
+            const squareName = `${files[fileIndex]}${ranks[rankIndex]}`;
+            const piece = game.board[squareName];
+            const square = document.createElement('button');
+            square.type = 'button';
+            square.className = `square ${(rankIndex + fileIndex) % 2 === 0 ? 'light' : 'dark'}`;
+            square.dataset.square = squareName;
+            square.setAttribute('role', 'gridcell');
+            square.setAttribute('aria-label', piece ? `${piece.side.toLowerCase()} ${piece.piece} on ${squareName}` : squareName);
+            square.draggable = Boolean(piece && piece.side === game.side_to_move && !busy);
+            if (squareName === selectedSquare) square.classList.add('selected');
+
+            if (piece) {
+                const symbol = document.createElement('span');
+                symbol.className = `piece ${piece.side.toLowerCase()}`;
+                symbol.textContent = glyphs[piece.side][piece.piece];
+                square.append(symbol);
+            }
+            if (fileIndex === 0 || rankIndex === 7) {
+                const coordinate = document.createElement('span');
+                coordinate.className = 'coordinate';
+                coordinate.textContent = fileIndex === 0 && rankIndex === 7 ? `${ranks[rankIndex]} ${files[fileIndex]}` : fileIndex === 0 ? ranks[rankIndex] : files[fileIndex];
+                square.append(coordinate);
+            }
+            square.addEventListener('click', () => handleSquareClick(squareName));
+            square.addEventListener('dragstart', (event) => {
+                if (!piece || piece.side !== game.side_to_move || busy) {
+                    event.preventDefault();
+                    return;
+                }
+                selectedSquare = squareName;
+                event.dataTransfer.setData('text/plain', squareName);
+                event.dataTransfer.effectAllowed = 'move';
+                render();
+            });
+            square.addEventListener('dragover', (event) => event.preventDefault());
+            square.addEventListener('drop', (event) => {
+                event.preventDefault();
+                const start = event.dataTransfer.getData('text/plain') || selectedSquare;
+                if (start) submitMove(start, squareName);
+            });
+            boardElement.append(square);
+        }
+    }
+
+    const sideName = game.side_to_move === 'WHITE' ? 'White' : 'Black';
+    document.querySelector('#turn-marker').textContent = `${sideName} to move`;
+    document.querySelector('#board-hint').textContent = busy ? 'Sending move…' : `${sideName} to move · drag a piece or select two squares`;
+    document.querySelector('#game-id').textContent = game.id;
+    document.querySelector('#status-copy').textContent = `${game.move_history.length ? `${game.move_history.length} half-move${game.move_history.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;
+    document.querySelector('#move-count').textContent = String(game.move_history.length);
+    renderHistory();
+}
+
+function renderHistory() {
+    const history = document.querySelector('#move-list');
+    const empty = document.querySelector('#empty-history');
+    history.replaceChildren();
+    empty.hidden = game.move_history.length > 0;
+    for (let index = 0; index < game.move_history.length; index += 2) {
+        const item = document.createElement('li');
+        const number = document.createElement('span');
+        number.className = 'move-number';
+        number.textContent = `${Math.floor(index / 2) + 1}.`;
+        item.append(number, document.createTextNode(game.move_history[index]));
+        if (game.move_history[index + 1]) item.append(document.createTextNode(`  ${game.move_history[index + 1]}`));
+        history.append(item);
+    }
+}
+
+function handleSquareClick(squareName) {
+    if (busy) return;
+    const piece = game.board[squareName];
+    if (selectedSquare) {
+        if (selectedSquare === squareName) {
+            selectedSquare = null;
+            render();
+        } else if (piece && piece.side === game.side_to_move) {
+            selectedSquare = squareName;
+            render();
+        } else {
+            submitMove(selectedSquare, squareName);
+        }
+    } else if (piece && piece.side === game.side_to_move) {
+        selectedSquare = squareName;
+        render();
+    }
+}
+
+async function submitMove(start, end) {
+    if (busy || start === end) return;
+    busy = true;
+    selectedSquare = null;
+    errorElement.hidden = true;
+    render();
+    try {
+        game = await request(`/api/games/${game.id}/moves`, {
+            method: 'POST',
+            body: JSON.stringify({ move: `${start}${end}` }),
+        });
+    } catch (error) {
+        errorElement.textContent = error.message;
+        errorElement.hidden = false;
+    } finally {
+        busy = false;
+        render();
+    }
+}
+
+async function startNewGame() {
+    busy = true;
+    errorElement.hidden = true;
+    try {
+        game = await request('/api/games', { method: 'POST' });
+        selectedSquare = null;
+    } catch (error) {
+        errorElement.textContent = error.message;
+        errorElement.hidden = false;
+    } finally {
+        busy = false;
+        render();
+    }
+}
+
+document.querySelector('#new-game').addEventListener('click', startNewGame);
+startNewGame();

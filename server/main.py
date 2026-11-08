@@ -1,0 +1,115 @@
+from pathlib import Path
+import os
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from engine.core import ChessEngine
+from engine.data import Field, Game, Move, PieceType, Side
+
+
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend" / "html"
+
+app = FastAPI(title="Chess")
+games: dict[str, Game] = {}
+engine = ChessEngine(
+	max_depth=int(os.getenv("CHESS_ENGINE_MAX_DEPTH", "3")),
+	time_limit=float(os.getenv("CHESS_ENGINE_TIME_LIMIT", "1.0")),
+)
+
+
+class MoveRequest(BaseModel):
+	move: str
+
+
+def game_state(game_id: str, game: Game) -> dict:
+	return {
+		"id": game_id,
+		"board": {
+			field.name: {
+				"side": piece.side.value,
+				"piece": piece.piece.value,
+				"moved": piece.moved,
+				"special": piece.special,
+			}
+			for field, piece in game.board.board.items()
+		},
+		"side_to_move": game.side_to_move.value,
+		"move_history": game.move_history,
+	}
+
+
+def get_game(game_id: str) -> Game:
+	game = games.get(game_id)
+	if game is None:
+		raise HTTPException(status_code=404, detail="Game not found")
+	return game
+
+
+@app.post("/api/games", status_code=201)
+def new_game() -> dict:
+	game_id = str(uuid4())
+	game = Game()
+	games[game_id] = game
+	return game_state(game_id, game)
+
+
+@app.get("/api/games/{game_id}")
+def get_game_state(game_id: str) -> dict:
+	return game_state(game_id, get_game(game_id))
+
+
+@app.post("/api/games/{game_id}/moves")
+def process_move(game_id: str, request: MoveRequest) -> dict:
+	game = get_game(game_id)
+	if game.side_to_move is not Side.white:
+		raise HTTPException(status_code=409, detail="It is not the player's turn")
+	try:
+		move = Move.from_string(request.move)
+	except (KeyError, ValueError):
+		raise HTTPException(status_code=422, detail="Move must be valid UCI notation") from None
+
+	piece = game.board[move.start]
+	if piece is None:
+		raise HTTPException(status_code=409, detail="No piece on the starting square")
+	if piece.side is not game.side_to_move:
+		raise HTTPException(status_code=409, detail="It is not that piece's turn")
+	if move.start == move.end:
+		raise HTTPException(status_code=422, detail="Start and destination must differ")
+
+	destination_piece = game.board[move.end]
+	if destination_piece is not None and destination_piece.side is piece.side:
+		raise HTTPException(status_code=409, detail="Destination contains your own piece")
+
+	final_rank = 7 if piece.side is Side.white else 0
+	reaches_promotion_rank = piece.piece is PieceType.P and move.end.value[1] == final_rank
+	if reaches_promotion_rank != (move.promotion is not None):
+		raise HTTPException(status_code=422, detail="A pawn reaching the final rank must specify a promotion")
+	if move.promotion is not None and piece.piece is not PieceType.P:
+		raise HTTPException(status_code=422, detail="Only a pawn can be promoted")
+	if not engine.is_move_valid(game.board, move, piece.side):
+		raise HTTPException(status_code=409, detail="Illegal move")
+
+	game.board.apply(move)
+	game.move_history.append(request.move.lower())
+	game.side_to_move = Side.black
+	engine_move = engine.choose_move(game.board, Side.black)
+	if engine_move is not None:
+		game.board.apply(engine_move)
+		promotion = engine_move.promotion.value.lower() if engine_move.promotion is not None else ""
+		game.move_history.append(f"{engine_move.start.name}{engine_move.end.name}{promotion}")
+		game.side_to_move = Side.white
+	return game_state(game_id, game)
+
+
+@app.get("/", include_in_schema=False)
+def frontend() -> FileResponse:
+	return FileResponse(FRONTEND_DIR / "index.html")
+
+
+app.mount("/css", StaticFiles(directory=FRONTEND_DIR / "css"), name="css")
+app.mount("/javascript", StaticFiles(directory=FRONTEND_DIR / "javascript"), name="javascript")
+app.mount("/images", StaticFiles(directory=FRONTEND_DIR / "images"), name="images")

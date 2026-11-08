@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f2f0e9">
+    <title>Chessboard</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/javascript/app.js" defer></script>
+</head>
+
+<body>
+    <main class="app-shell">
+        <header class="topbar">
+            <a class="wordmark" href="/" aria-label="Chessboard home">FIELD<span> / </span>NOTE</a>
+            <button class="new-game" id="new-game" type="button"><span aria-hidden="true">+</span> New game</button>
+        </header>
+
+        <section class="game-layout" aria-label="Chess game">
+            <div class="board-column">
+                <div class="board-heading">
+                    <div>
+                        <p class="eyebrow">A quiet match</p>
+                        <h1>Chess, in progress.</h1>
+                    </div>
+                    <span class="turn-marker" id="turn-marker" aria-live="polite">Starting…</span>
+                </div>
+                <div class="board-frame">
+                    <div class="chessboard" id="board" role="grid" aria-label="Chess board"></div>
+                </div>
+                <p class="board-hint" id="board-hint">White to move</p>
+            </div>
+
+            <aside class="game-notes" aria-label="Game details">
+                <div class="status-block">
+                    <p class="eyebrow">Current game</p>
+                    <p class="game-id" id="game-id">Creating board…</p>
+                    <p class="status-copy" id="status-copy">Setting up the pieces.</p>
+                </div>
+                <div class="history-block">
+                    <div class="history-heading">
+                        <p class="eyebrow">Moves</p>
+                        <span id="move-count">0</span>
+                    </div>
+                    <ol class="move-list" id="move-list" aria-live="polite"></ol>
+                    <p class="empty-history" id="empty-history">The first move is yours.</p>
+                </div>
+                <p class="error-message" id="error-message" role="alert" hidden></p>
+            </aside>
+        </section>
+    </main>
+</body>
+
+</html>
