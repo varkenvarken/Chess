@@ -132,10 +132,18 @@ class ChessEngine:
 	def _apply(self, position: dict[Field, Piece], move: Move) -> dict[Field, Piece]:
 		next_position = position.copy()
 		piece = next_position.pop(move.start)
-		piece = Piece(piece.side, piece.piece, moved=True, special=False)
+		is_castling = piece.piece is PieceType.K and abs(move.end.value[0] - move.start.value[0]) == 2
+		piece = Piece(piece.side, piece.piece, moved=True, special=is_castling)
 		if move.promotion is not None:
 			piece.piece = move.promotion
 		next_position[move.end] = piece
+		if is_castling:
+			rank = move.start.value[1]
+			king_side = move.end.value[0] > move.start.value[0]
+			rook_start = Field((7 if king_side else 0, rank))
+			rook_end = Field((5 if king_side else 3, rank))
+			rook = next_position.pop(rook_start)
+			next_position[rook_end] = Piece(rook.side, rook.piece, moved=True, special=False)
 		return next_position
 
 	def _legal_moves(self, position: dict[Field, Piece], side: Side) -> Iterator[Move]:
@@ -189,6 +197,7 @@ class ChessEngine:
 			if piece.piece is PieceType.K:
 				for dx, dy in self._KING_STEPS:
 					yield from self._step_move(position, side, start, x + dx, y + dy)
+				yield from self._castling_moves(position, side, start, piece)
 				continue
 
 			directions: tuple[tuple[int, int], ...] = ()
@@ -208,6 +217,42 @@ class ChessEngine:
 						break
 					target_x += dx
 					target_y += dy
+
+	def _castling_moves(
+		self,
+		position: dict[Field, Piece],
+		side: Side,
+		king_start: Field,
+		king: Piece,
+	) -> Iterator[Move]:
+		home_rank = 0 if side is Side.white else 7
+		if king.moved or king_start != Field((4, home_rank)):
+			return
+
+		attacking_side = Side.white if side is Side.black else Side.black
+		if self._is_square_attacked(position, king_start, attacking_side):
+			return
+
+		for king_side in (True, False):
+			rook_start = Field((7 if king_side else 0, home_rank))
+			rook = position.get(rook_start)
+			if rook is None or rook.side is not side or rook.piece is not PieceType.R or rook.moved:
+				continue
+
+			empty_files = (5, 6) if king_side else (1, 2, 3)
+			if any(Field((file_index, home_rank)) in position for file_index in empty_files):
+				continue
+
+			transit_file = 5 if king_side else 3
+			transit_square = Field((transit_file, home_rank))
+			transit_position = position.copy()
+			transit_position.pop(king_start)
+			transit_position[transit_square] = Piece(side, PieceType.K, moved=True)
+			if self._is_square_attacked(transit_position, transit_square, attacking_side):
+				continue
+
+			destination = Field((6 if king_side else 2, home_rank))
+			yield Move(king_start, destination)
 
 	def _step_move(
 		self,

@@ -73,7 +73,13 @@ function render() {
 
     const sideName = game.side_to_move === 'WHITE' ? 'White' : 'Black';
     document.querySelector('#turn-marker').textContent = `${sideName} to move`;
-    document.querySelector('#board-hint').textContent = busy ? 'Sending move…' : `${sideName} to move · drag a piece or select two squares`;
+    const selectedPiece = selectedSquare ? game.board[selectedSquare] : null;
+    const hint = busy
+        ? 'Sending move…'
+        : selectedPiece?.piece === 'K'
+            ? 'Select c1 or g1 to attempt castling when legal'
+            : `${sideName} to move · drag a piece or select two squares`;
+    document.querySelector('#board-hint').textContent = hint;
     document.querySelector('#game-id').textContent = game.id;
     document.querySelector('#status-copy').textContent = `${game.move_history.length ? `${game.move_history.length} half-move${game.move_history.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;
     document.querySelector('#move-count').textContent = String(game.move_history.length);

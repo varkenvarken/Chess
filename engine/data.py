@@ -181,11 +181,21 @@ class ChessBoard:
 
     def apply(self, move:Move):
         piece = self.board.pop(move.start)
+        is_castling = piece.piece is PieceType.K and abs(move.end.value[0] - move.start.value[0]) == 2
         piece.moved = True
-        piece.special = False
+        piece.special = is_castling
         if move.promotion is not None:
             piece.piece = move.promotion
         self.board[move.end] = piece
+        if is_castling:
+            rank = move.start.value[1]
+            king_side = move.end.value[0] > move.start.value[0]
+            rook_start = Field((7 if king_side else 0, rank))
+            rook_end = Field((5 if king_side else 3, rank))
+            rook = self.board.pop(rook_start)
+            rook.moved = True
+            rook.special = False
+            self.board[rook_end] = rook
 
     
 class Game:
