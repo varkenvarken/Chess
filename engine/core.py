@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from time import monotonic
 
 from engine.data import ChessBoard, Field, Move, Piece, PieceType, Side
@@ -12,13 +13,15 @@ class _SearchTimeout(Exception):
 class ChessEngine:
 	"""Material-only minimax engine with iterative deepening and alpha-beta pruning."""
 
+	KING_VALUE = 10_000
+	MATE_SCORE = 100_000
 	PIECE_VALUES = {
 		PieceType.P: 1,
 		PieceType.k: 3,
 		PieceType.B: 3,
 		PieceType.R: 5,
 		PieceType.Q: 9,
-		PieceType.K: 0,
+		PieceType.K: KING_VALUE,
 	}
 	_KNIGHT_STEPS = ((1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2))
 	_KING_STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
@@ -78,11 +81,12 @@ class ChessEngine:
 		beta: float,
 	) -> int:
 		self._check_time()
-		if depth == 0:
-			return self._evaluate(position)
-
 		moves = list(self._legal_moves(position, side))
 		if not moves:
+			if self._is_in_check(position, side):
+				return -self.MATE_SCORE if side is Side.black else self.MATE_SCORE
+			return self._evaluate(position)
+		if depth == 0:
 			return self._evaluate(position)
 
 		if side is Side.black:
@@ -104,6 +108,17 @@ class ChessEngine:
 		return int(score)
 
 	def _evaluate(self, position: dict[Field, Piece]) -> int:
+		black_king_present = any(
+			piece.side is Side.black and piece.piece is PieceType.K for piece in position.values()
+		)
+		white_king_present = any(
+			piece.side is Side.white and piece.piece is PieceType.K for piece in position.values()
+		)
+		if not black_king_present:
+			return -self.MATE_SCORE
+		if not white_king_present:
+			return self.MATE_SCORE
+
 		score = 0
 		for piece in position.values():
 			value = self.PIECE_VALUES[piece.piece]
@@ -123,7 +138,26 @@ class ChessEngine:
 		next_position[move.end] = piece
 		return next_position
 
-	def _legal_moves(self, position: dict[Field, Piece], side: Side):
+	def _legal_moves(self, position: dict[Field, Piece], side: Side) -> Iterator[Move]:
+		king_square = next(
+			(
+				field
+				for field, piece in position.items()
+				if piece.side is side and piece.piece is PieceType.K
+			),
+			None,
+		)
+		if king_square is None:
+			return
+
+		attacking_side = Side.white if side is Side.black else Side.black
+		for move in self._pseudo_legal_moves(position, side):
+			next_position = self._apply(position, move)
+			next_king_square = move.end if move.start is king_square else king_square
+			if not self._is_square_attacked(next_position, next_king_square, attacking_side):
+				yield move
+
+	def _pseudo_legal_moves(self, position: dict[Field, Piece], side: Side) -> Iterator[Move]:
 		for start, piece in position.items():
 			if piece.side is not side:
 				continue
@@ -175,12 +209,72 @@ class ChessEngine:
 					target_x += dx
 					target_y += dy
 
-	def _step_move(self, position: dict[Field, Piece], side: Side, start: Field, x: int, y: int):
+	def _step_move(
+		self,
+		position: dict[Field, Piece],
+		side: Side,
+		start: Field,
+		x: int,
+		y: int,
+	) -> Iterator[Move]:
 		if not self._inside(x, y):
 			return
 		target = position.get(Field((x, y)))
 		if target is None or (target.side is not side and target.piece is not PieceType.K):
 			yield Move(start, Field((x, y)))
+
+	def _is_in_check(self, position: dict[Field, Piece], side: Side) -> bool:
+		king_square = next(
+			(
+				field
+				for field, piece in position.items()
+				if piece.side is side and piece.piece is PieceType.K
+			),
+			None,
+		)
+		if king_square is None:
+			return True
+		attacking_side = Side.white if side is Side.black else Side.black
+		return self._is_square_attacked(position, king_square, attacking_side)
+
+	def _is_square_attacked(self, position: dict[Field, Piece], square: Field, by_side: Side) -> bool:
+		target_x, target_y = square.value
+		for start, piece in position.items():
+			if piece.side is not by_side:
+				continue
+			x, y = start.value
+			dx, dy = target_x - x, target_y - y
+
+			if piece.piece is PieceType.P:
+				pawn_direction = 1 if by_side is Side.white else -1
+				if abs(dx) == 1 and dy == pawn_direction:
+					return True
+			elif piece.piece is PieceType.k:
+				if (dx, dy) in self._KNIGHT_STEPS:
+					return True
+			elif piece.piece is PieceType.K:
+				if max(abs(dx), abs(dy)) == 1:
+					return True
+			elif piece.piece in (PieceType.R, PieceType.B, PieceType.Q):
+				is_straight = dx == 0 or dy == 0
+				is_diagonal = abs(dx) == abs(dy)
+				if piece.piece is PieceType.R and not is_straight:
+					continue
+				if piece.piece is PieceType.B and not is_diagonal:
+					continue
+				if piece.piece is PieceType.Q and not (is_straight or is_diagonal):
+					continue
+				step_x = (dx > 0) - (dx < 0)
+				step_y = (dy > 0) - (dy < 0)
+				path_x, path_y = x + step_x, y + step_y
+				while (path_x, path_y) != (target_x, target_y):
+					if Field((path_x, path_y)) in position:
+						break
+					path_x += step_x
+					path_y += step_y
+				else:
+					return True
+		return False
 
 	def _move(self, start: Field, x: int, y: int, final_rank: int) -> Move:
 		promotion = PieceType.Q if y == final_rank else None
