@@ -130,12 +130,27 @@ class ChessEngine:
 			raise _SearchTimeout
 
 	def _apply(self, position: dict[Field, Piece], move: Move) -> dict[Field, Piece]:
-		next_position = position.copy()
+		next_position = {
+			field: Piece(piece.side, piece.piece, moved=piece.moved, special=False)
+			for field, piece in position.items()
+		}
 		piece = next_position.pop(move.start)
 		is_castling = piece.piece is PieceType.K and abs(move.end.value[0] - move.start.value[0]) == 2
-		piece = Piece(piece.side, piece.piece, moved=True, special=is_castling)
+		is_pawn_double_step = (
+			piece.piece is PieceType.P
+			and move.start.value[0] == move.end.value[0]
+			and abs(move.end.value[1] - move.start.value[1]) == 2
+		)
+		is_en_passant = (
+			piece.piece is PieceType.P
+			and move.start.value[0] != move.end.value[0]
+			and move.end not in next_position
+		)
+		piece = Piece(piece.side, piece.piece, moved=True, special=is_castling or is_pawn_double_step)
 		if move.promotion is not None:
 			piece.piece = move.promotion
+		if is_en_passant:
+			next_position.pop(Field((move.end.value[0], move.start.value[1])), None)
 		next_position[move.end] = piece
 		if is_castling:
 			rank = move.start.value[1]
@@ -187,6 +202,16 @@ class ChessEngine:
 					target = position.get(Field((target_x, forward_y)))
 					if target is not None and target.side is not side and target.piece is not PieceType.K:
 						yield self._move(start, target_x, forward_y, final_rank)
+					elif y == (4 if side is Side.white else 3):
+						victim = position.get(Field((target_x, y)))
+						if (
+							victim is not None
+							and victim.side is not side
+							and victim.piece is PieceType.P
+							and victim.moved
+							and victim.special
+						):
+							yield Move(start, Field((target_x, forward_y)))
 				continue
 
 			if piece.piece is PieceType.k:

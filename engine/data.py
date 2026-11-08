@@ -182,10 +182,30 @@ class ChessBoard:
     def apply(self, move:Move):
         piece = self.board.pop(move.start)
         is_castling = piece.piece is PieceType.K and abs(move.end.value[0] - move.start.value[0]) == 2
+        is_pawn_double_step = (
+            piece.piece is PieceType.P
+            and move.start.value[0] == move.end.value[0]
+            and abs(move.end.value[1] - move.start.value[1]) == 2
+        )
+        en_passant_victim = Field((move.end.value[0], move.start.value[1]))
+        victim = self.board.get(en_passant_victim)
+        is_en_passant = (
+            piece.piece is PieceType.P
+            and move.start.value[0] != move.end.value[0]
+            and move.end not in self.board
+            and victim is not None
+            and victim.piece is PieceType.P
+            and victim.side is not piece.side
+            and victim.special
+        )
+        for remaining_piece in self.board.values():
+            remaining_piece.special = False
         piece.moved = True
-        piece.special = is_castling
+        piece.special = is_castling or is_pawn_double_step
         if move.promotion is not None:
             piece.piece = move.promotion
+        if is_en_passant:
+            self.board.pop(en_passant_victim)
         self.board[move.end] = piece
         if is_castling:
             rank = move.start.value[1]
