@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from copy import copy
+from threading import RLock
 from typing import Tuple
 
 
@@ -225,3 +226,5 @@ class Game:
         self.player_side = player_side
         self.side_to_move = Side.white 
         self.move_history: list[str] = []
+        self.engine_thinking = False
+        self.state_lock = RLock()

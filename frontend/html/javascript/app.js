@@ -8,6 +8,7 @@ const glyphs = {
 let game = null;
 let selectedSquare = null;
 let busy = false;
+let pollTimer = null;
 
 const boardElement = document.querySelector('#board');
 const errorElement = document.querySelector('#error-message');
@@ -27,6 +28,7 @@ function render() {
     boardElement.replaceChildren();
     const displayFiles = game.player_side === 'BLACK' ? [...files].reverse() : files;
     const displayRanks = game.player_side === 'BLACK' ? [...ranks].reverse() : ranks;
+    const playerCanMove = !busy && !game.engine_thinking && game.side_to_move === game.player_side;
     for (let rankIndex = 0; rankIndex < displayRanks.length; rankIndex += 1) {
         for (let fileIndex = 0; fileIndex < displayFiles.length; fileIndex += 1) {
             const squareName = `${displayFiles[fileIndex]}${displayRanks[rankIndex]}`;
@@ -37,7 +39,7 @@ function render() {
             square.dataset.square = squareName;
             square.setAttribute('role', 'gridcell');
             square.setAttribute('aria-label', piece ? `${piece.side.toLowerCase()} ${piece.piece} on ${squareName}` : squareName);
-            square.draggable = Boolean(piece && piece.side === game.side_to_move && !busy);
+            square.draggable = Boolean(piece && piece.side === game.player_side && playerCanMove);
             if (squareName === selectedSquare) square.classList.add('selected');
 
             if (piece) {
@@ -54,7 +56,7 @@ function render() {
             }
             square.addEventListener('click', () => handleSquareClick(squareName));
             square.addEventListener('dragstart', (event) => {
-                if (!piece || piece.side !== game.side_to_move || busy) {
+                if (!piece || piece.side !== game.player_side || !playerCanMove) {
                     event.preventDefault();
                     return;
                 }
@@ -73,14 +75,19 @@ function render() {
         }
     }
 
-    const sideName = game.side_to_move === 'WHITE' ? 'White' : 'Black';
-    document.querySelector('#turn-marker').textContent = `${sideName} to move`;
+    const sideName = game.player_side === 'WHITE' ? 'White' : 'Black';
+    const engineSideName = game.player_side === 'WHITE' ? 'Black' : 'White';
+    document.querySelector('#turn-marker').textContent = game.engine_thinking
+        ? `${engineSideName} is thinking`
+        : `${sideName} to move`;
     const selectedPiece = selectedSquare ? game.board[selectedSquare] : null;
     const hint = busy
         ? 'Sending move…'
-        : selectedPiece?.piece === 'K'
-            ? 'Select c1 or g1 to attempt castling when legal'
-            : `${sideName} to move · drag a piece or select two squares`;
+        : game.engine_thinking
+            ? `${engineSideName} is thinking…`
+            : selectedPiece?.piece === 'K'
+                ? 'Select c1 or g1 to attempt castling when legal'
+                : `${sideName} to move · drag a piece or select two squares`;
     document.querySelector('#board-hint').textContent = hint;
     document.querySelector('#game-id').textContent = game.id;
     document.querySelector('#status-copy').textContent = `${game.move_history.length ? `${game.move_history.length} half-move${game.move_history.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;
@@ -105,26 +112,26 @@ function renderHistory() {
 }
 
 function handleSquareClick(squareName) {
-    if (busy) return;
+    if (busy || game.engine_thinking || game.side_to_move !== game.player_side) return;
     const piece = game.board[squareName];
     if (selectedSquare) {
         if (selectedSquare === squareName) {
             selectedSquare = null;
             render();
-        } else if (piece && piece.side === game.side_to_move) {
+        } else if (piece && piece.side === game.player_side) {
             selectedSquare = squareName;
             render();
         } else {
             submitMove(selectedSquare, squareName);
         }
-    } else if (piece && piece.side === game.side_to_move) {
+    } else if (piece && piece.side === game.player_side) {
         selectedSquare = squareName;
         render();
     }
 }
 
 async function submitMove(start, end) {
-    if (busy || start === end) return;
+    if (busy || game.engine_thinking || game.side_to_move !== game.player_side || start === end) return;
     busy = true;
     selectedSquare = null;
     errorElement.hidden = true;
@@ -140,7 +147,25 @@ async function submitMove(start, end) {
     } finally {
         busy = false;
         render();
+        if (game?.engine_thinking) pollForEngineMove();
     }
+}
+
+function pollForEngineMove() {
+    if (!game?.engine_thinking) return;
+    const gameId = game.id;
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(async () => {
+        if (game?.id !== gameId || !game.engine_thinking) return;
+        try {
+            game = await request(`/api/games/${gameId}`);
+            render();
+            if (game.engine_thinking) pollForEngineMove();
+        } catch (error) {
+            errorElement.textContent = error.message;
+            errorElement.hidden = false;
+        }
+    }, 250);
 }
 
 async function startNewGame(side) {
