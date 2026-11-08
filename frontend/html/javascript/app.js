@@ -25,9 +25,11 @@ async function request(path, options = {}) {
 function render() {
     if (!game) return;
     boardElement.replaceChildren();
-    for (let rankIndex = 0; rankIndex < ranks.length; rankIndex += 1) {
-        for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
-            const squareName = `${files[fileIndex]}${ranks[rankIndex]}`;
+    const displayFiles = game.player_side === 'BLACK' ? [...files].reverse() : files;
+    const displayRanks = game.player_side === 'BLACK' ? [...ranks].reverse() : ranks;
+    for (let rankIndex = 0; rankIndex < displayRanks.length; rankIndex += 1) {
+        for (let fileIndex = 0; fileIndex < displayFiles.length; fileIndex += 1) {
+            const squareName = `${displayFiles[fileIndex]}${displayRanks[rankIndex]}`;
             const piece = game.board[squareName];
             const square = document.createElement('button');
             square.type = 'button';
@@ -47,7 +49,7 @@ function render() {
             if (fileIndex === 0 || rankIndex === 7) {
                 const coordinate = document.createElement('span');
                 coordinate.className = 'coordinate';
-                coordinate.textContent = fileIndex === 0 && rankIndex === 7 ? `${ranks[rankIndex]} ${files[fileIndex]}` : fileIndex === 0 ? ranks[rankIndex] : files[fileIndex];
+                coordinate.textContent = fileIndex === 0 && rankIndex === 7 ? `${displayRanks[rankIndex]} ${displayFiles[fileIndex]}` : fileIndex === 0 ? displayRanks[rankIndex] : displayFiles[fileIndex];
                 square.append(coordinate);
             }
             square.addEventListener('click', () => handleSquareClick(squareName));
@@ -141,11 +143,14 @@ async function submitMove(start, end) {
     }
 }
 
-async function startNewGame() {
+async function startNewGame(side) {
     busy = true;
     errorElement.hidden = true;
     try {
-        game = await request('/api/games', { method: 'POST' });
+        game = await request('/api/games', {
+            method: 'POST',
+            body: JSON.stringify({ side }),
+        });
         selectedSquare = null;
     } catch (error) {
         errorElement.textContent = error.message;
@@ -156,5 +161,6 @@ async function startNewGame() {
     }
 }
 
-document.querySelector('#new-game').addEventListener('click', startNewGame);
-startNewGame();
+document.querySelector('#new-game-white').addEventListener('click', () => startNewGame('WHITE'));
+document.querySelector('#new-game-black').addEventListener('click', () => startNewGame('BLACK'));
+startNewGame('WHITE');

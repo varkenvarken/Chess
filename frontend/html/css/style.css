@@ -58,6 +58,11 @@ button {
     padding: 0 4px;
 }
 
+.game-actions {
+    display: flex;
+    gap: 8px;
+}
+
 .new-game {
     display: inline-flex;
     align-items: center;
@@ -77,6 +82,16 @@ button {
 .new-game:hover {
     background: var(--green);
     transform: translateY(-1px);
+}
+
+.new-game.secondary {
+    color: var(--green-dark);
+    background: transparent;
+}
+
+.new-game.secondary:hover {
+    color: #fff;
+    background: var(--green);
 }
 
 .new-game:focus-visible,
@@ -312,6 +327,20 @@ h1 {
 
     .topbar {
         min-height: 68px;
+        flex-wrap: wrap;
+        padding: 12px 0;
+        gap: 12px;
+    }
+
+    .game-actions {
+        flex: 1 1 100%;
+    }
+
+    .game-actions .new-game {
+        flex: 1;
+        justify-content: center;
+        padding: 0 8px;
+        font-size: 12px;
     }
 
     .game-layout {

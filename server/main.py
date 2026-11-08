@@ -25,9 +25,14 @@ class MoveRequest(BaseModel):
 	move: str
 
 
+class NewGameRequest(BaseModel):
+	side: Side = Side.white
+
+
 def game_state(game_id: str, game: Game) -> dict:
 	return {
 		"id": game_id,
+		"player_side": game.player_side.value,
 		"board": {
 			field.name: {
 				"side": piece.side.value,
@@ -42,6 +47,16 @@ def game_state(game_id: str, game: Game) -> dict:
 	}
 
 
+def play_engine_move(game: Game, side: Side) -> None:
+	engine_move = engine.choose_move(game.board, side)
+	if engine_move is None:
+		return
+	game.board.apply(engine_move)
+	promotion = engine_move.promotion.value.lower() if engine_move.promotion is not None else ""
+	game.move_history.append(f"{engine_move.start.name}{engine_move.end.name}{promotion}")
+	game.side_to_move = Side.black if side is Side.white else Side.white
+
+
 def get_game(game_id: str) -> Game:
 	game = games.get(game_id)
 	if game is None:
@@ -50,10 +65,13 @@ def get_game(game_id: str) -> Game:
 
 
 @app.post("/api/games", status_code=201)
-def new_game() -> dict:
+def new_game(request: NewGameRequest | None = None) -> dict:
 	game_id = str(uuid4())
-	game = Game()
+	player_side = request.side if request is not None else Side.white
+	game = Game(player_side)
 	games[game_id] = game
+	if player_side is Side.black:
+		play_engine_move(game, Side.white)
 	return game_state(game_id, game)
 
 
@@ -65,7 +83,7 @@ def get_game_state(game_id: str) -> dict:
 @app.post("/api/games/{game_id}/moves")
 def process_move(game_id: str, request: MoveRequest) -> dict:
 	game = get_game(game_id)
-	if game.side_to_move is not Side.white:
+	if game.side_to_move is not game.player_side:
 		raise HTTPException(status_code=409, detail="It is not the player's turn")
 	try:
 		move = Move.from_string(request.move)
@@ -95,13 +113,9 @@ def process_move(game_id: str, request: MoveRequest) -> dict:
 
 	game.board.apply(move)
 	game.move_history.append(request.move.lower())
-	game.side_to_move = Side.black
-	engine_move = engine.choose_move(game.board, Side.black)
-	if engine_move is not None:
-		game.board.apply(engine_move)
-		promotion = engine_move.promotion.value.lower() if engine_move.promotion is not None else ""
-		game.move_history.append(f"{engine_move.start.name}{engine_move.end.name}{promotion}")
-		game.side_to_move = Side.white
+	engine_side = Side.black if game.player_side is Side.white else Side.white
+	game.side_to_move = engine_side
+	play_engine_move(game, engine_side)
 	return game_state(game_id, game)
 
 

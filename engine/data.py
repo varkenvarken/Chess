@@ -219,8 +219,9 @@ class ChessBoard:
 
     
 class Game:
-    def __init__(self) -> None:
+    def __init__(self, player_side: Side = Side.white) -> None:
         self.board = ChessBoard()
         self.board.start()
+        self.player_side = player_side
         self.side_to_move = Side.white 
         self.move_history: list[str] = []

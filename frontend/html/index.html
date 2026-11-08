@@ -14,7 +14,12 @@
     <main class="app-shell">
         <header class="topbar">
             <a class="wordmark" href="/" aria-label="Chessboard home">FIELD<span> / </span>NOTE</a>
-            <button class="new-game" id="new-game" type="button"><span aria-hidden="true">+</span> New game</button>
+            <div class="game-actions" aria-label="Start a new game">
+                <button class="new-game" id="new-game-white" type="button"><span aria-hidden="true">+</span> New game ·
+                    White</button>
+                <button class="new-game secondary" id="new-game-black" type="button"><span aria-hidden="true">+</span>
+                    New game · Black</button>
+            </div>
         </header>
 
         <section class="game-layout" aria-label="Chess game">
