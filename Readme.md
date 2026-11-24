@@ -55,4 +55,6 @@ configured to discover tests in `tests/` with pytest.
 
 - [ ] frontend: option to specify promotion piece wheb moving a pawn to the last rank
 
+- [ ] frontend: list of moves should be a scrolling panel
+
 - [ ] stale mate detection, both by having no moves that leave the king safe, or based on repeated same positions
