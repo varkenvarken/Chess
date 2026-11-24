@@ -27,6 +27,17 @@ CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runeng
 python -m line_profiler -rtmz profile_output.lprof
 ```
 
+## Tests
+
+Install the test dependencies and run the suite with:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+VS Code is configured to discover tests in `tests/` with pytest.
+
 ## TODO
 
 - [x] quick return on move so we see our own move immediately on the board, then polling game status every second to see if machine side responded

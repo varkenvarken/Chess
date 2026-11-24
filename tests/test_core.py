@@ -1,0 +1,156 @@
+import pytest
+
+from engine.core import ChessEngine
+from engine.data import ChessBoard, Field, Move, Piece, PieceType, Side
+
+
+@pytest.mark.parametrize(
+	("kwargs", "message"),
+	[
+		({"max_depth": 0}, "max_depth"),
+		({"time_limit": 0}, "time_limit"),
+	],
+)
+def test_engine_rejects_invalid_limits(kwargs, message):
+	with pytest.raises(ValueError, match=message):
+		ChessEngine(**kwargs)
+
+
+def test_choose_move_rejects_invalid_per_call_limits(started_board):
+	engine = ChessEngine()
+
+	with pytest.raises(ValueError, match="max_depth"):
+		engine.choose_move(started_board, max_depth=0)
+	with pytest.raises(ValueError, match="time_limit"):
+		engine.choose_move(started_board, time_limit=0)
+
+
+def test_starting_position_has_20_legal_moves_and_validates_moves(started_board):
+	engine = ChessEngine()
+
+	assert len(list(engine._legal_moves(started_board.board, Side.white))) == 20
+	assert engine.is_move_valid(started_board, Move.from_string("e2e4"), Side.white)
+	assert not engine.is_move_valid(started_board, Move.from_string("e2e5"), Side.white)
+
+
+def test_legal_moves_do_not_leave_the_king_in_check():
+	engine = ChessEngine()
+	board = ChessBoard()
+	board.board = {
+		Field.e1: Piece(Side.white, PieceType.K),
+		Field.e2: Piece(Side.white, PieceType.R),
+		Field.e8: Piece(Side.black, PieceType.R),
+		Field.a8: Piece(Side.black, PieceType.K),
+	}
+
+	assert not engine.is_move_valid(board, Move.from_string("e2d2"), Side.white)
+
+
+def test_square_attack_detects_a_clear_line_and_respects_blockers():
+	engine = ChessEngine()
+	position = {
+		Field.e1: Piece(Side.white, PieceType.K),
+		Field.e2: Piece(Side.white, PieceType.P),
+		Field.e8: Piece(Side.black, PieceType.R),
+		Field.a8: Piece(Side.black, PieceType.K),
+	}
+
+	assert not engine._is_square_attacked(position, Field.e1, Side.black)
+	del position[Field.e2]
+	assert engine._is_square_attacked(position, Field.e1, Side.black)
+	assert engine._is_in_check(position, Side.white)
+
+
+def test_evaluate_returns_material_balance_and_mate_scores():
+	engine = ChessEngine()
+	position = {
+		Field.e1: Piece(Side.white, PieceType.K),
+		Field.e8: Piece(Side.black, PieceType.K),
+		Field.a2: Piece(Side.white, PieceType.P),
+		Field.a8: Piece(Side.black, PieceType.Q),
+	}
+
+	assert engine._evaluate(position) == 8
+	assert engine._evaluate({Field.e1: Piece(Side.white, PieceType.K)}) == -engine.MATE_SCORE
+	assert engine._evaluate({Field.e8: Piece(Side.black, PieceType.K)}) == engine.MATE_SCORE
+
+
+def test_apply_copies_position_and_marks_pawn_double_step(started_board):
+	engine = ChessEngine()
+
+	next_position = engine._apply(started_board.board, Move.from_string("e2e4"))
+
+	assert Field.e2 in started_board.board
+	assert Field.e4 not in started_board.board
+	assert next_position[Field.e4] == Piece(Side.white, PieceType.P, moved=True, special=True)
+	assert Field.e2 not in next_position
+
+
+def test_legal_moves_include_en_passant():
+	engine = ChessEngine()
+	position = {
+		Field.a1: Piece(Side.white, PieceType.K),
+		Field.h8: Piece(Side.black, PieceType.K),
+		Field.e5: Piece(Side.white, PieceType.P),
+		Field.d5: Piece(Side.black, PieceType.P, moved=True, special=True),
+	}
+
+	assert Move.from_string("e5d6") in list(engine._legal_moves(position, Side.white))
+
+
+def test_legal_moves_include_castling_when_clear_and_safe():
+	engine = ChessEngine()
+	position = {
+		Field.e1: Piece(Side.white, PieceType.K),
+		Field.h1: Piece(Side.white, PieceType.R),
+		Field.e8: Piece(Side.black, PieceType.K),
+	}
+
+	assert Move.from_string("e1g1") in list(engine._legal_moves(position, Side.white))
+
+
+def test_pawn_promotion_move_is_queen():
+	engine = ChessEngine()
+
+	assert engine._move(Field.a7, 0, 7, 7) == Move(Field.a7, Field.a8, PieceType.Q)
+
+
+def test_inside_checks_board_boundaries():
+	engine = ChessEngine()
+
+	assert engine._inside(0, 0)
+	assert engine._inside(7, 7)
+	assert not engine._inside(-1, 0)
+	assert not engine._inside(8, 7)
+
+
+def test_choose_move_reports_each_completed_depth_and_reuses_prior_move(started_board, capsys):
+	class RecordingEngine(ChessEngine):
+		def __init__(self):
+			super().__init__(max_depth=2, time_limit=5)
+			self.preferred_moves: list[Move | None] = []
+
+		def _order_moves(self, moves: list[Move], preferred_move: Move | None) -> list[Move]:
+			self.preferred_moves.append(preferred_move)
+			return super()._order_moves(moves, preferred_move)
+
+	engine = RecordingEngine()
+	move = engine.choose_move(started_board, Side.white)
+	lines = capsys.readouterr().out.splitlines()
+
+	assert [line.split(":", 1)[0] for line in lines] == ["Depth 1", "Depth 2"]
+	first_iteration_move = Move.from_string(lines[0].split(": ", 1)[1])
+	assert engine.preferred_moves[0] is None
+	assert engine.preferred_moves[1] == first_iteration_move
+	assert move == Move.from_string(lines[-1].split(": ", 1)[1])
+	assert engine.last_metrics.max_depth == 2
+	assert engine.last_metrics.positions_evaluated > 0
+	assert engine.last_metrics.time_seconds >= 0
+
+
+def test_choose_move_returns_none_when_side_has_no_legal_moves(capsys):
+	engine = ChessEngine()
+
+	assert engine.choose_move(ChessBoard(), Side.white) is None
+	assert capsys.readouterr().out == ""
+	assert engine.last_metrics.positions_evaluated == 0
