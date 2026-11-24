@@ -13,12 +13,19 @@ For profiling an engine-vs-engine game, run:
 
 ```bash
 python runengine.py --plies 8
-python -m profiling.sampling run --mode=cpu -a -o engine-profile.bin --binary runengine.py --plies 8
+CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=10 python -m profiling.sampling run --mode=cpu -a -o profile.bin --binary runengine.py --plies 8
+python -m profiling.sampling replay --pstats profile.bin
 ```
 
 The script plays up to the requested number of half-moves, printing each move and its search metrics. It uses `CHESS_ENGINE_MAX_DEPTH` and `CHESS_ENGINE_TIME_LIMIT` for the same defaults as the server. `--plys` is also accepted as an alias for `--plies`.
 
 When starting a game, set its search time limit (seconds) and maximum depth in the interface. Leave either field blank to use `CHESS_ENGINE_TIME_LIMIT` (default `1.0`) or `CHESS_ENGINE_MAX_DEPTH` (default `3`). The `POST /api/games` endpoint accepts the same settings as `time_limit` and `max_depth`.
+
+Alternatively, for line-by-line profiling decorate interesting function with @profile and use:
+```bash
+CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runengine.py --plies 8
+python -m line_profiler -rtmz profile_output.lprof
+```
 
 ## TODO
 

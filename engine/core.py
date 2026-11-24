@@ -6,6 +6,7 @@ from time import monotonic
 
 from engine.data import ChessBoard, Field, Move, Piece, PieceType, SearchMetrics, Side
 
+from line_profiler import profile
 
 class _SearchTimeout(Exception):
 	pass
@@ -76,30 +77,44 @@ class ChessEngine:
 
 			deadline = monotonic() + search_time_limit
 			best_move = moves[0]
+			principal_variation: tuple[Move, ...] = ()
 			maximizing = side is Side.black
 			next_side = Side.white if maximizing else Side.black
 			for depth in range(1, search_max_depth + 1):
-				iteration_move = best_move
+				iteration_pv: tuple[Move, ...] = ()
 				iteration_score = float("-inf") if maximizing else float("inf")
 				alpha = float("-inf")
 				beta = float("inf")
 				try:
-					for move in moves:
+					preferred_move = principal_variation[0] if principal_variation else None
+					for move in self._order_moves(moves, preferred_move):
 						self._check_time(deadline)
 						next_position = self._apply(position, move)
-						score = self._minimax(
-							next_position, next_side, depth - 1, alpha, beta, deadline, metrics, 1
+						score, child_pv = self._minimax(
+							next_position,
+							next_side,
+							depth - 1,
+							alpha,
+							beta,
+							deadline,
+							metrics,
+							1,
+							principal_variation,
 						)
 						if (maximizing and score > iteration_score) or (
 							not maximizing and score < iteration_score
 						):
 							iteration_score = score
-							iteration_move = move
+							iteration_pv = (move, *child_pv)
 						if maximizing:
 							alpha = max(alpha, iteration_score)
 						else:
 							beta = min(beta, iteration_score)
-					best_move = iteration_move
+					if iteration_pv:
+						principal_variation = iteration_pv
+						best_move = principal_variation[0]
+					promotion = best_move.promotion.value.lower() if best_move.promotion is not None else ""
+					print(f"Depth {depth}: {best_move.start.name}{best_move.end.name}{promotion}")
 				except _SearchTimeout:
 					break
 			return best_move
@@ -117,45 +132,76 @@ class ChessEngine:
 		deadline: float,
 		metrics: SearchMetrics,
 		ply: int,
-	) -> int:
+		principal_variation: tuple[Move, ...],
+	) -> tuple[int, tuple[Move, ...]]:
 		self._check_time(deadline)
 		metrics.positions_evaluated += 1
 		metrics.max_depth = max(metrics.max_depth, ply)
 		moves = list(self._legal_moves(position, side))
 		if not moves:
 			if self._is_in_check(position, side):
-				return -self.MATE_SCORE if side is Side.black else self.MATE_SCORE
-			return self._evaluate(position)
+				return (-self.MATE_SCORE if side is Side.black else self.MATE_SCORE), ()
+			return self._evaluate(position), ()
 		if depth == 0:
-			return self._evaluate(position)
+			return self._evaluate(position), ()
 
+		preferred_move = principal_variation[ply] if ply < len(principal_variation) else None
+		moves = self._order_moves(moves, preferred_move)
 		if side is Side.black:
 			score = float("-inf")
 			next_side = Side.white
+			best_pv: tuple[Move, ...] = ()
 			for move in moves:
-				score = max(
-					score,
-					self._minimax(
-						self._apply(position, move), next_side, depth - 1, alpha, beta, deadline, metrics, ply + 1
-					),
+				child_score, child_pv = self._minimax(
+					self._apply(position, move),
+					next_side,
+					depth - 1,
+					alpha,
+					beta,
+					deadline,
+					metrics,
+					ply + 1,
+					principal_variation,
 				)
+				if child_score > score:
+					score = child_score
+					best_pv = (move, *child_pv)
 				alpha = max(alpha, score)
 				if alpha >= beta:
 					break
 		else:
 			score = float("inf")
 			next_side = Side.black
+			best_pv = ()
 			for move in moves:
-				score = min(
-					score,
-					self._minimax(
-						self._apply(position, move), next_side, depth - 1, alpha, beta, deadline, metrics, ply + 1
-					),
+				child_score, child_pv = self._minimax(
+					self._apply(position, move),
+					next_side,
+					depth - 1,
+					alpha,
+					beta,
+					deadline,
+					metrics,
+					ply + 1,
+					principal_variation,
 				)
+				if child_score < score:
+					score = child_score
+					best_pv = (move, *child_pv)
 				beta = min(beta, score)
 				if alpha >= beta:
 					break
-		return int(score)
+		return int(score), best_pv
+
+	def _order_moves(self, moves: list[Move], preferred_move: Move | None) -> list[Move]:
+		if preferred_move is None:
+			return moves
+		try:
+			preferred_index = moves.index(preferred_move)
+		except ValueError:
+			return moves
+		moves.insert(0, moves.pop(preferred_index))
+		return moves
 
 	def _evaluate(self, position: dict[Field, Piece]) -> int:
 		black_king_present = any(
@@ -179,6 +225,7 @@ class ChessEngine:
 		if monotonic() >= deadline:
 			raise _SearchTimeout
 
+	@profile
 	def _apply(self, position: dict[Field, Piece], move: Move) -> dict[Field, Piece]:
 		next_position = {
 			field: Piece(piece.side, piece.piece, moved=piece.moved, special=False)
