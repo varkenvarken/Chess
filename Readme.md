@@ -1,10 +1,16 @@
+# Chess
+
+## Run
+
+```bash
+uvicorn --port 8087 server.main:app
+```
 
 ## TODO
 
 - [x] quick return on move so we see our own move immediately on the board, then polling game status every second to see if machine side responded
 
-- [ ] metrics, an enpoint to return those metrics, and the option to display them in a side panel in the frontend. 
-      The metrics should include things like number of positions evaluated, max depth reached and time spent in the minimax function
+- [x] record search time, positions evaluated, and maximum depth for the last machine move; expose and display those metrics in game state
 
 - [ ] options to let the user limit the max depth and evaluation time in the frontend when creating a new game
 

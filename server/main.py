@@ -46,6 +46,15 @@ def game_state(game_id: str, game: Game) -> dict:
 			"side_to_move": game.side_to_move.value,
 			"move_history": game.move_history.copy(),
 			"engine_thinking": game.engine_thinking,
+			"last_machine_move_metrics": (
+				{
+					"time_seconds": game.last_machine_move_metrics.time_seconds,
+					"positions_evaluated": game.last_machine_move_metrics.positions_evaluated,
+					"max_depth": game.last_machine_move_metrics.max_depth,
+				}
+				if game.last_machine_move_metrics is not None
+				else None
+			),
 		}
 
 
@@ -54,6 +63,7 @@ def play_engine_move(game: Game, side: Side) -> None:
 	if engine_move is None:
 		return
 	with game.state_lock:
+		game.last_machine_move_metrics = engine.last_metrics
 		game.board.apply(engine_move)
 		promotion = engine_move.promotion.value.lower() if engine_move.promotion is not None else ""
 		game.move_history.append(f"{engine_move.start.name}{engine_move.end.name}{promotion}")

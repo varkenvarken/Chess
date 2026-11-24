@@ -256,6 +256,35 @@ h1 {
     line-height: 1.6;
 }
 
+.metrics-block {
+    padding: 24px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.metrics-list {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+}
+
+.metrics-list div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+}
+
+.metrics-list dt {
+    color: var(--muted);
+}
+
+.metrics-list dd {
+    margin: 0;
+    color: var(--green-dark);
+    font: 11px 'DM Mono', monospace;
+    text-align: right;
+}
+
 .history-block {
     padding-top: 24px;
 }
@@ -375,6 +404,10 @@ h1 {
 
     .history-block {
         padding-top: 18px;
+    }
+
+    .metrics-block {
+        padding: 18px 0;
     }
 
     .board-heading {

@@ -92,6 +92,10 @@ function render() {
     document.querySelector('#game-id').textContent = game.id;
     document.querySelector('#status-copy').textContent = `${game.move_history.length ? `${game.move_history.length} half-move${game.move_history.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;
     document.querySelector('#move-count').textContent = String(game.move_history.length);
+    const metrics = game.last_machine_move_metrics;
+    document.querySelector('#metric-time').textContent = metrics ? `${metrics.time_seconds.toFixed(3)} s` : '—';
+    document.querySelector('#metric-positions').textContent = metrics ? metrics.positions_evaluated.toLocaleString() : '—';
+    document.querySelector('#metric-depth').textContent = metrics ? String(metrics.max_depth) : '—';
     renderHistory();
 }
 

@@ -161,6 +161,13 @@ class Move:
             promotion = promotion_types[move[4].lower()] if len(move) == 5 else None
             return Move(start=Field[move[:2].lower()], end=Field[move[2:4].lower()], promotion=promotion)
         raise ValueError(f"Invalid notation {move}")
+
+
+@dataclass
+class SearchMetrics:
+    time_seconds: float = 0.0
+    positions_evaluated: int = 0
+    max_depth: int = 0
         
 class ChessBoard:
     def __init__(self) -> None:
@@ -226,5 +233,6 @@ class Game:
         self.player_side = player_side
         self.side_to_move = Side.white 
         self.move_history: list[str] = []
+        self.last_machine_move_metrics: SearchMetrics | None = None
         self.engine_thinking = False
         self.state_lock = RLock()

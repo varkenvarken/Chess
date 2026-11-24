@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from threading import local
 from time import monotonic
 
-from engine.data import ChessBoard, Field, Move, Piece, PieceType, Side
+from engine.data import ChessBoard, Field, Move, Piece, PieceType, SearchMetrics, Side
 
 
 class _SearchTimeout(Exception):
@@ -35,7 +36,12 @@ class ChessEngine:
 			raise ValueError("time_limit must be greater than 0")
 		self.max_depth = max_depth
 		self.time_limit = time_limit
-		self._deadline = 0.0
+		self._call_state = local()
+
+	@property
+	def last_metrics(self) -> SearchMetrics:
+		"""Metrics recorded by the most recent choose_move call on this thread."""
+		return self._call_state.metrics
 
 	def is_move_valid(self, board: ChessBoard, move: Move, side: Side) -> bool:
 		"""Check piece movement and occupancy, without checking king safety."""
@@ -46,31 +52,39 @@ class ChessEngine:
 
 	def choose_move(self, board: ChessBoard, side: Side = Side.black) -> Move | None:
 		"""Return the best move found before the configured search limits."""
-		position = board.board
-		moves = list(self._legal_moves(position, side))
-		if not moves:
-			return None
+		started_at = monotonic()
+		metrics = SearchMetrics()
+		try:
+			position = board.board
+			moves = list(self._legal_moves(position, side))
+			if not moves:
+				return None
 
-		self._deadline = monotonic() + self.time_limit
-		best_move = moves[0]
-		for depth in range(1, self.max_depth + 1):
-			iteration_move = best_move
-			iteration_score = float("-inf")
-			alpha = float("-inf")
-			beta = float("inf")
-			try:
-				for move in moves:
-					self._check_time()
-					next_position = self._apply(position, move)
-					score = self._minimax(next_position, Side.white, depth - 1, alpha, beta)
-					if score > iteration_score:
-						iteration_score = score
-						iteration_move = move
-					alpha = max(alpha, iteration_score)
-				best_move = iteration_move
-			except _SearchTimeout:
-				break
-		return best_move
+			deadline = monotonic() + self.time_limit
+			best_move = moves[0]
+			for depth in range(1, self.max_depth + 1):
+				iteration_move = best_move
+				iteration_score = float("-inf")
+				alpha = float("-inf")
+				beta = float("inf")
+				try:
+					for move in moves:
+						self._check_time(deadline)
+						next_position = self._apply(position, move)
+						score = self._minimax(
+							next_position, Side.white, depth - 1, alpha, beta, deadline, metrics, 1
+						)
+						if score > iteration_score:
+							iteration_score = score
+							iteration_move = move
+						alpha = max(alpha, iteration_score)
+					best_move = iteration_move
+				except _SearchTimeout:
+					break
+			return best_move
+		finally:
+			metrics.time_seconds = monotonic() - started_at
+			self._call_state.metrics = metrics
 
 	def _minimax(
 		self,
@@ -79,8 +93,13 @@ class ChessEngine:
 		depth: int,
 		alpha: float,
 		beta: float,
+		deadline: float,
+		metrics: SearchMetrics,
+		ply: int,
 	) -> int:
-		self._check_time()
+		self._check_time(deadline)
+		metrics.positions_evaluated += 1
+		metrics.max_depth = max(metrics.max_depth, ply)
 		moves = list(self._legal_moves(position, side))
 		if not moves:
 			if self._is_in_check(position, side):
@@ -93,7 +112,12 @@ class ChessEngine:
 			score = float("-inf")
 			next_side = Side.white
 			for move in moves:
-				score = max(score, self._minimax(self._apply(position, move), next_side, depth - 1, alpha, beta))
+				score = max(
+					score,
+					self._minimax(
+						self._apply(position, move), next_side, depth - 1, alpha, beta, deadline, metrics, ply + 1
+					),
+				)
 				alpha = max(alpha, score)
 				if alpha >= beta:
 					break
@@ -101,7 +125,12 @@ class ChessEngine:
 			score = float("inf")
 			next_side = Side.black
 			for move in moves:
-				score = min(score, self._minimax(self._apply(position, move), next_side, depth - 1, alpha, beta))
+				score = min(
+					score,
+					self._minimax(
+						self._apply(position, move), next_side, depth - 1, alpha, beta, deadline, metrics, ply + 1
+					),
+				)
 				beta = min(beta, score)
 				if alpha >= beta:
 					break
@@ -125,8 +154,8 @@ class ChessEngine:
 			score += value if piece.side is Side.black else -value
 		return score
 
-	def _check_time(self) -> None:
-		if monotonic() >= self._deadline:
+	def _check_time(self, deadline: float) -> None:
+		if monotonic() >= deadline:
 			raise _SearchTimeout
 
 	def _apply(self, position: dict[Field, Piece], move: Move) -> dict[Field, Piece]:
