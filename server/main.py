@@ -1,5 +1,4 @@
 from pathlib import Path
-import os
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -7,13 +6,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field as PydanticField
 
+from engine.config import DEFAULT_MAX_DEPTH, DEFAULT_TIME_LIMIT
 from engine.core import ChessEngine
 from engine.data import Field, Game, Move, PieceType, Side
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend" / "html"
-DEFAULT_MAX_DEPTH = int(os.getenv("CHESS_ENGINE_MAX_DEPTH", "3"))
-DEFAULT_TIME_LIMIT = float(os.getenv("CHESS_ENGINE_TIME_LIMIT", "1.0"))
 
 app = FastAPI(title="Chess")
 games: dict[str, Game] = {}

@@ -9,6 +9,15 @@ python -m profiling.sampling run --mode=cpu -a -o profile.bin --binary -m uvicor
 python -m profiling.sampling replay --pstats profile.bin
 ```
 
+For profiling an engine-vs-engine game, run:
+
+```bash
+python runengine.py --plies 8
+python -m profiling.sampling run --mode=cpu -a -o engine-profile.bin --binary runengine.py --plies 8
+```
+
+The script plays up to the requested number of half-moves, printing each move and its search metrics. It uses `CHESS_ENGINE_MAX_DEPTH` and `CHESS_ENGINE_TIME_LIMIT` for the same defaults as the server. `--plys` is also accepted as an alias for `--plies`.
+
 When starting a game, set its search time limit (seconds) and maximum depth in the interface. Leave either field blank to use `CHESS_ENGINE_TIME_LIMIT` (default `1.0`) or `CHESS_ENGINE_MAX_DEPTH` (default `3`). The `POST /api/games` endpoint accepts the same settings as `time_limit` and `max_depth`.
 
 ## TODO
@@ -17,7 +26,7 @@ When starting a game, set its search time limit (seconds) and maximum depth in t
 
 - [x] record search time, positions evaluated, and maximum depth for the last machine move; expose and display those metrics in game state
 
-- [ ] options to let the user limit the max depth and evaluation time in the frontend when creating a new game
+- [x] options to let the user limit the max depth and evaluation time in the frontend when creating a new game
 
 - [ ] time display
 

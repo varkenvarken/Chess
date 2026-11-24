@@ -76,9 +76,11 @@ class ChessEngine:
 
 			deadline = monotonic() + search_time_limit
 			best_move = moves[0]
+			maximizing = side is Side.black
+			next_side = Side.white if maximizing else Side.black
 			for depth in range(1, search_max_depth + 1):
 				iteration_move = best_move
-				iteration_score = float("-inf")
+				iteration_score = float("-inf") if maximizing else float("inf")
 				alpha = float("-inf")
 				beta = float("inf")
 				try:
@@ -86,12 +88,17 @@ class ChessEngine:
 						self._check_time(deadline)
 						next_position = self._apply(position, move)
 						score = self._minimax(
-							next_position, Side.white, depth - 1, alpha, beta, deadline, metrics, 1
+							next_position, next_side, depth - 1, alpha, beta, deadline, metrics, 1
 						)
-						if score > iteration_score:
+						if (maximizing and score > iteration_score) or (
+							not maximizing and score < iteration_score
+						):
 							iteration_score = score
 							iteration_move = move
-						alpha = max(alpha, iteration_score)
+						if maximizing:
+							alpha = max(alpha, iteration_score)
+						else:
+							beta = min(beta, iteration_score)
 					best_move = iteration_move
 				except _SearchTimeout:
 					break
