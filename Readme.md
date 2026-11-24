@@ -49,6 +49,6 @@ discover tests in `tests/` with pytest.
 
 - [x] options to let the user limit the max depth and evaluation time in the frontend when creating a new game
 
-- [ ] time display
+- [ ] frontend: option to specify promotion piece wheb moving a pawn to the last rank
 
 - [ ] stale mate detection, both by having no moves that leave the king safe, or based on repeated same positions

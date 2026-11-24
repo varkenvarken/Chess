@@ -23,9 +23,18 @@ async function request(path, options = {}) {
     return body;
 }
 
+function lastMachineMoveDestination(gameState) {
+    const machineMoveParity = gameState.player_side === 'WHITE' ? 1 : 0;
+    for (let index = gameState.move_history.length - 1; index >= 0; index -= 1) {
+        if (index % 2 === machineMoveParity) return gameState.move_history[index].slice(2, 4);
+    }
+    return null;
+}
+
 function render() {
     if (!game) return;
     boardElement.replaceChildren();
+    const lastMachineSquare = lastMachineMoveDestination(game);
     const displayFiles = game.player_side === 'BLACK' ? [...files].reverse() : files;
     const displayRanks = game.player_side === 'BLACK' ? [...ranks].reverse() : ranks;
     const playerCanMove = !busy && !game.engine_thinking && game.side_to_move === game.player_side;
@@ -41,6 +50,7 @@ function render() {
             square.setAttribute('aria-label', piece ? `${piece.side.toLowerCase()} ${piece.piece} on ${squareName}` : squareName);
             square.draggable = Boolean(piece && piece.side === game.player_side && playerCanMove);
             if (squareName === selectedSquare) square.classList.add('selected');
+            if (squareName === lastMachineSquare) square.classList.add('last-machine-move');
 
             if (piece) {
                 const symbol = document.createElement('span');
