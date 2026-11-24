@@ -1,5 +1,8 @@
 # Chess
 
+[![Tests](https://github.com/varkenvarken/Chess/actions/workflows/tests.yml/badge.svg)](https://github.com/varkenvarken/Chess/actions/workflows/tests.yml)
+![Coverage](./coverage.svg)
+
 ## Run
 
 ```bash
@@ -38,8 +41,9 @@ python -m pytest
 
 The benchmark runs as part of the full suite and can also be run alone with
 `python -m pytest -m benchmark`. Each successful run appends its commit hash and
-search metrics to [benchmark.md](./benchmark.md). VS Code is configured to
-discover tests in `tests/` with pytest.
+search metrics to [benchmark.md](./benchmark.md). The coverage badge measures
+`engine/` and `server/` and is refreshed by the push workflow. VS Code is
+configured to discover tests in `tests/` with pytest.
 
 ## TODO
 

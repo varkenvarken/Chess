@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - "**"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install development dependencies
+        id: dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Run tests and measure coverage
+        id: tests
+        run: python -m pytest --cov=engine --cov=server --cov-report=term-missing --cov-report=json:coverage.json
+        continue-on-error: true
+
+      - name: Generate coverage badge
+        id: coverage_badge
+        if: always() && steps.dependencies.outcome == 'success' && steps.tests.outcome != 'skipped'
+        run: python scripts/generate_coverage_badge.py
+
+      - name: Commit coverage badge and benchmark results
+        if: always() && steps.coverage_badge.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.svg benchmark.md
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "Update coverage badge and benchmark results"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Fail workflow if tests failed
+        if: steps.tests.outcome == 'failure'
+        run: exit 1

@@ -2,3 +2,4 @@
 *.bin
 profile_*
 .coverage
+coverage.json
