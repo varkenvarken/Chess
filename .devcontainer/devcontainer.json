@@ -1,6 +1,6 @@
 {
 	"name": "Python Development",
-	"image": "ghcr.io/metinsenturk/devcontainer-templates/simple-python:3.14",
+	"image": "mcr.microsoft.com/devcontainers/python:3.15",
 	"workspaceFolder": "/workspace",
 	"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
 	"remoteUser": "vscode",
