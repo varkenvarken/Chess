@@ -36,7 +36,10 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-VS Code is configured to discover tests in `tests/` with pytest.
+The benchmark runs as part of the full suite and can also be run alone with
+`python -m pytest -m benchmark`. Each successful run appends its commit hash and
+search metrics to [benchmark.md](./benchmark.md). VS Code is configured to
+discover tests in `tests/` with pytest.
 
 ## TODO
 
