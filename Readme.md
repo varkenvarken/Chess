@@ -4,7 +4,12 @@
 
 ```bash
 uvicorn --port 8087 server.main:app
+
+python -m profiling.sampling run --mode=cpu -a -o profile.bin --binary -m uvicorn --port 8088 server.main:app
+python -m profiling.sampling replay --pstats profile.bin
 ```
+
+When starting a game, set its search time limit (seconds) and maximum depth in the interface. Leave either field blank to use `CHESS_ENGINE_TIME_LIMIT` (default `1.0`) or `CHESS_ENGINE_MAX_DEPTH` (default `3`). The `POST /api/games` endpoint accepts the same settings as `time_limit` and `max_depth`.
 
 ## TODO
 

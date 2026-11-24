@@ -50,8 +50,22 @@ class ChessEngine:
 			for candidate in self._legal_moves(board.board, side)
 		)
 
-	def choose_move(self, board: ChessBoard, side: Side = Side.black) -> Move | None:
+	def choose_move(
+		self,
+		board: ChessBoard,
+		side: Side = Side.black,
+		*,
+		max_depth: int | None = None,
+		time_limit: float | None = None,
+	) -> Move | None:
 		"""Return the best move found before the configured search limits."""
+		search_max_depth = self.max_depth if max_depth is None else max_depth
+		search_time_limit = self.time_limit if time_limit is None else time_limit
+		if search_max_depth < 1:
+			raise ValueError("max_depth must be at least 1")
+		if search_time_limit <= 0:
+			raise ValueError("time_limit must be greater than 0")
+
 		started_at = monotonic()
 		metrics = SearchMetrics()
 		try:
@@ -60,9 +74,9 @@ class ChessEngine:
 			if not moves:
 				return None
 
-			deadline = monotonic() + self.time_limit
+			deadline = monotonic() + search_time_limit
 			best_move = moves[0]
-			for depth in range(1, self.max_depth + 1):
+			for depth in range(1, search_max_depth + 1):
 				iteration_move = best_move
 				iteration_score = float("-inf")
 				alpha = float("-inf")

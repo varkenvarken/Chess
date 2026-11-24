@@ -15,6 +15,12 @@
         <header class="topbar">
             <a class="wordmark" href="/" aria-label="Chessboard home">FIELD<span> / </span>NOTE</a>
             <div class="game-actions" aria-label="Start a new game">
+                <label class="search-setting">Time limit (seconds)
+                    <input id="time-limit-input" type="number" min="0.001" step="0.001" placeholder="Server default">
+                </label>
+                <label class="search-setting">Maximum depth
+                    <input id="max-depth-input" type="number" min="1" step="1" placeholder="Server default">
+                </label>
                 <button class="new-game" id="new-game-white" type="button"><span aria-hidden="true">+</span> New game ·
                     White</button>
                 <button class="new-game secondary" id="new-game-black" type="button"><span aria-hidden="true">+</span>
@@ -43,6 +49,13 @@
                     <p class="game-id" id="game-id">Creating board…</p>
                     <p class="status-copy" id="status-copy">Setting up the pieces.</p>
                 </div>
+                <section class="settings-block" aria-label="Search settings for this game">
+                    <p class="eyebrow">Search settings</p>
+                    <dl class="metrics-list">
+                        <div><dt>Time limit</dt><dd id="game-time-limit">—</dd></div>
+                        <div><dt>Maximum depth</dt><dd id="game-max-depth">—</dd></div>
+                    </dl>
+                </section>
                 <section class="metrics-block" aria-label="Last machine move metrics">
                     <p class="eyebrow">Last machine move</p>
                     <dl class="metrics-list">

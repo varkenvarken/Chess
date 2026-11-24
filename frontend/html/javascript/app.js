@@ -91,6 +91,8 @@ function render() {
     document.querySelector('#board-hint').textContent = hint;
     document.querySelector('#game-id').textContent = game.id;
     document.querySelector('#status-copy').textContent = `${game.move_history.length ? `${game.move_history.length} half-move${game.move_history.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;
+    document.querySelector('#game-time-limit').textContent = `${game.time_limit.toLocaleString(undefined, { maximumFractionDigits: 3 })} s`;
+    document.querySelector('#game-max-depth').textContent = String(game.max_depth);
     document.querySelector('#move-count').textContent = String(game.move_history.length);
     const metrics = game.last_machine_move_metrics;
     document.querySelector('#metric-time').textContent = metrics ? `${metrics.time_seconds.toFixed(3)} s` : '—';
@@ -173,12 +175,21 @@ function pollForEngineMove() {
 }
 
 async function startNewGame(side) {
+    const timeLimitInput = document.querySelector('#time-limit-input');
+    const maxDepthInput = document.querySelector('#max-depth-input');
+    if (!timeLimitInput.reportValidity() || !maxDepthInput.reportValidity()) return;
+
     busy = true;
     errorElement.hidden = true;
+    const options = { side };
+    const timeLimit = timeLimitInput.value;
+    const maxDepth = maxDepthInput.value;
+    if (timeLimit !== '') options.time_limit = Number(timeLimit);
+    if (maxDepth !== '') options.max_depth = Number(maxDepth);
     try {
         game = await request('/api/games', {
             method: 'POST',
-            body: JSON.stringify({ side }),
+            body: JSON.stringify(options),
         });
         selectedSquare = null;
     } catch (error) {

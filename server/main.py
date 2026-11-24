@@ -5,19 +5,21 @@ from uuid import uuid4
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field as PydanticField
 
 from engine.core import ChessEngine
 from engine.data import Field, Game, Move, PieceType, Side
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend" / "html"
+DEFAULT_MAX_DEPTH = int(os.getenv("CHESS_ENGINE_MAX_DEPTH", "3"))
+DEFAULT_TIME_LIMIT = float(os.getenv("CHESS_ENGINE_TIME_LIMIT", "1.0"))
 
 app = FastAPI(title="Chess")
 games: dict[str, Game] = {}
 engine = ChessEngine(
-	max_depth=int(os.getenv("CHESS_ENGINE_MAX_DEPTH", "3")),
-	time_limit=float(os.getenv("CHESS_ENGINE_TIME_LIMIT", "1.0")),
+	max_depth=DEFAULT_MAX_DEPTH,
+	time_limit=DEFAULT_TIME_LIMIT,
 )
 
 
@@ -27,6 +29,8 @@ class MoveRequest(BaseModel):
 
 class NewGameRequest(BaseModel):
 	side: Side = Side.white
+	max_depth: int = PydanticField(default=DEFAULT_MAX_DEPTH, ge=1)
+	time_limit: float = PydanticField(default=DEFAULT_TIME_LIMIT, gt=0)
 
 
 def game_state(game_id: str, game: Game) -> dict:
@@ -46,6 +50,8 @@ def game_state(game_id: str, game: Game) -> dict:
 			"side_to_move": game.side_to_move.value,
 			"move_history": game.move_history.copy(),
 			"engine_thinking": game.engine_thinking,
+			"max_depth": game.max_depth,
+			"time_limit": game.time_limit,
 			"last_machine_move_metrics": (
 				{
 					"time_seconds": game.last_machine_move_metrics.time_seconds,
@@ -59,7 +65,9 @@ def game_state(game_id: str, game: Game) -> dict:
 
 
 def play_engine_move(game: Game, side: Side) -> None:
-	engine_move = engine.choose_move(game.board, side)
+	engine_move = engine.choose_move(
+		game.board, side, max_depth=game.max_depth, time_limit=game.time_limit
+	)
 	if engine_move is None:
 		return
 	with game.state_lock:
@@ -88,10 +96,14 @@ def get_game(game_id: str) -> Game:
 @app.post("/api/games", status_code=201)
 def new_game(request: NewGameRequest | None = None) -> dict:
 	game_id = str(uuid4())
-	player_side = request.side if request is not None else Side.white
-	game = Game(player_side)
+	settings = request or NewGameRequest()
+	game = Game(
+		settings.side,
+		max_depth=settings.max_depth,
+		time_limit=settings.time_limit,
+	)
 	games[game_id] = game
-	if player_side is Side.black:
+	if game.player_side is Side.black:
 		play_engine_move(game, Side.white)
 	return game_state(game_id, game)
 

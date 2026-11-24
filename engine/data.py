@@ -227,10 +227,17 @@ class ChessBoard:
 
     
 class Game:
-    def __init__(self, player_side: Side = Side.white) -> None:
+    def __init__(
+        self,
+        player_side: Side = Side.white,
+        max_depth: int = 3,
+        time_limit: float = 1.0,
+    ) -> None:
         self.board = ChessBoard()
         self.board.start()
         self.player_side = player_side
+        self.max_depth = max_depth
+        self.time_limit = time_limit
         self.side_to_move = Side.white 
         self.move_history: list[str] = []
         self.last_machine_move_metrics: SearchMetrics | None = None
