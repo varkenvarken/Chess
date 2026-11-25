@@ -1,0 +1,6 @@
+# One opening per line, followed by its moves in UCI coordinate notation.
+Italian Game: e2e4 e7e5 g1f3 b8c6 f1c4 f8c5
+Sicilian Defense: e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3
+Ruy Lopez: e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6
+Queen's Gambit: d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5
+French Defense: e2e4 e7e6 d2d4 d7d5 b1c3 f8b4 c1g5

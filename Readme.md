@@ -24,6 +24,8 @@ The script plays up to the requested number of half-moves, printing each move an
 
 When starting a game, set its search time limit (seconds) and maximum depth in the interface. Leave either field blank to use `CHESS_ENGINE_TIME_LIMIT` (default `1.0`) or `CHESS_ENGINE_MAX_DEPTH` (default `3`). The `POST /api/games` endpoint accepts the same settings as `time_limit` and `max_depth`.
 
+The engine loads its short opening book from [engine/opening_book.txt](./engine/opening_book.txt) at startup. Each line names an opening and lists its moves in UCI coordinate notation; the engine randomly selects a legal book continuation and returns to search once the position is no longer in the book.
+
 Alternatively, for line-by-line profiling decorate interesting function with @profile and use:
 ```bash
 CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runengine.py --plies 8
@@ -59,7 +61,7 @@ configured to discover tests in `tests/` with pytest.
 
 - [ ] core: stale mate detection, both by having no moves that leave the king safe, or based on repeated same positions
 
-- [ ] core: tiny opening book, just a few openings along the center, and just a few plies deep. For this we should have a way to hash the current board state, find possible moves, and select one at random. 
+- [x] core: tiny opening book, just a few openings along the center, and just a few plies deep. For this we should have a way to hash the current board state, find possible moves, and select one at random.
 
 - [x] core + front-end: mate detection. If the machine does not have a valid move and the King is in check, it is a mate. If the side that has to move is white it should return a move '0-1' signalling defeat. If the side that has to move is black it should signal '1-0'. In the front end, upon receiving such a move , text should be shown white wins or black wins accordingly.
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
+from random import choice
 from threading import local
 from time import monotonic
 
@@ -38,6 +40,7 @@ class ChessEngine:
 		self.max_depth = max_depth
 		self.time_limit = time_limit
 		self._call_state = local()
+		self._opening_book = self._load_opening_book()
 
 	@property
 	def last_metrics(self) -> SearchMetrics:
@@ -82,6 +85,10 @@ class ChessEngine:
 			moves = list(self._legal_moves(position, side))
 			if not moves:
 				return None
+			book_moves = self._opening_book.get(self._position_key(position, side), [])
+			available_book_moves = [move for move in book_moves if move in moves]
+			if available_book_moves:
+				return choice(available_book_moves)
 
 			deadline = monotonic() + search_time_limit
 			best_move = moves[0]
@@ -129,6 +136,57 @@ class ChessEngine:
 		finally:
 			metrics.time_seconds = monotonic() - started_at
 			self._call_state.metrics = metrics
+
+	def _load_opening_book(self) -> dict[tuple[object, ...], list[Move]]:
+		opening_book: dict[tuple[object, ...], list[Move]] = {}
+		book_path = Path(__file__).with_name("opening_book.txt")
+		with book_path.open(encoding="utf-8") as book_file:
+			for line_number, line in enumerate(book_file, start=1):
+				line = line.strip()
+				if not line or line.startswith("#"):
+					continue
+				opening, separator, notation = line.partition(":")
+				moves = notation.split()
+				if not separator or not opening.strip() or not moves:
+					raise ValueError(f"Invalid opening book entry on line {line_number}")
+
+				board = ChessBoard()
+				board.start()
+				side = Side.white
+				for move_notation in moves:
+					try:
+						move = Move.from_string(move_notation)
+					except (KeyError, ValueError) as error:
+						raise ValueError(
+							f"Invalid move {move_notation!r} in opening book line {line_number}"
+						) from error
+					position_key = self._position_key(board.board, side)
+					if move not in self._legal_moves(board.board, side):
+						raise ValueError(
+							f"Illegal move {move_notation!r} in opening book line {line_number}"
+						)
+					book_moves = opening_book.setdefault(position_key, [])
+					if move not in book_moves:
+						book_moves.append(move)
+					board.apply(move)
+					side = Side.black if side is Side.white else Side.white
+		return opening_book
+
+	@staticmethod
+	def _position_key(position: dict[Field, Piece], side: Side) -> tuple[object, ...]:
+		pieces = tuple(
+			sorted(
+				(
+					field.name,
+					piece.side.value,
+					piece.piece.value,
+					piece.moved,
+					piece.special,
+				)
+				for field, piece in position.items()
+			)
+		)
+		return side.value, pieces
 
 	def _minimax(
 		self,

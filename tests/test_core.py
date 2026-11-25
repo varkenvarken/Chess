@@ -25,6 +25,38 @@ def test_choose_move_rejects_invalid_per_call_limits(started_board):
 		engine.choose_move(started_board, time_limit=0)
 
 
+def test_opening_book_selects_random_legal_moves(started_board, monkeypatch):
+	engine = ChessEngine()
+	monkeypatch.setattr("engine.core.choice", lambda moves: moves[0])
+
+	first_move = engine.choose_move(started_board, Side.white)
+
+	assert first_move in (
+		Move.from_string("e2e4"),
+		Move.from_string("d2d4"),
+	)
+
+	started_board.apply(Move.from_string("e2e4"))
+	reply = engine.choose_move(started_board, Side.black)
+
+	assert reply in (
+		Move.from_string("e7e5"),
+		Move.from_string("c7c5"),
+		Move.from_string("e7e6"),
+	)
+	assert engine.last_metrics.positions_evaluated == 0
+
+
+def test_position_key_includes_side_to_move_and_piece_state(started_board):
+	engine = ChessEngine()
+	white_to_move = engine._position_key(started_board.board, Side.white)
+	black_to_move = engine._position_key(started_board.board, Side.black)
+
+	assert white_to_move != black_to_move
+	started_board.board[Field.e2].moved = True
+	assert white_to_move != engine._position_key(started_board.board, Side.white)
+
+
 def test_starting_position_has_20_legal_moves_and_validates_moves(started_board):
 	engine = ChessEngine()
 
@@ -155,6 +187,7 @@ def test_choose_move_reports_each_completed_depth_and_reuses_prior_move(started_
 			return super()._order_moves(moves, preferred_move)
 
 	engine = RecordingEngine()
+	engine._opening_book.clear()
 	move = engine.choose_move(started_board, Side.white)
 	lines = capsys.readouterr().out.splitlines()
 
