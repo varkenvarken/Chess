@@ -25,7 +25,7 @@ def test_runengine_benchmark_records_completed_game_metrics():
 	environment["CHESS_ENGINE_MAX_DEPTH"] = str(MAX_DEPTH)
 	environment["CHESS_ENGINE_TIME_LIMIT"] = str(TIME_LIMIT)
 	result = subprocess.run(
-		[sys.executable, "runengine.py", "--plies", str(PLIES)],
+		[sys.executable, "runengine.py", "--plies", str(PLIES), "--no-opening-book"],
 		cwd=ROOT,
 		env=environment,
 		capture_output=True,
@@ -46,8 +46,9 @@ def test_runengine_benchmark_records_completed_game_metrics():
 		if (match := MOVE_RESULT.fullmatch(line)) is not None
 	]
 	assert [result["ply"] for result in ply_results] == list(range(1, PLIES + 1)), result.stdout
-	searched_plies = [result for result in ply_results if result["positions"] > 0]
-	assert searched_plies, "Expected at least one ply to use search instead of the opening book"
+	assert all(result["positions"] > 0 for result in ply_results), (
+		"Expected every ply to use search with the opening book disabled"
+	)
 	assert all(
 		(result["positions"] == 0 and result["depth"] == 0)
 		or (result["positions"] > 0 and 1 <= result["depth"] <= MAX_DEPTH)

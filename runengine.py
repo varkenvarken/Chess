@@ -15,10 +15,14 @@ def positive_int(value: str) -> int:
 	return plies
 
 
-def run_game(plies: int) -> int:
+def run_game(plies: int, *, use_opening_book: bool = True) -> int:
 	board = ChessBoard()
 	board.start()
-	engine = ChessEngine(max_depth=DEFAULT_MAX_DEPTH, time_limit=DEFAULT_TIME_LIMIT)
+	engine = ChessEngine(
+		max_depth=DEFAULT_MAX_DEPTH,
+		time_limit=DEFAULT_TIME_LIMIT,
+		use_opening_book=use_opening_book,
+	)
 	side = Side.white
 	played_plies = 0
 
@@ -59,8 +63,13 @@ def main() -> None:
 		required=True,
 		help="number of half-moves to play",
 	)
+	parser.add_argument(
+		"--no-opening-book",
+		action="store_true",
+		help="disable the opening book and search every move",
+	)
 	args = parser.parse_args()
-	run_game(args.plies)
+	run_game(args.plies, use_opening_book=not args.no_opening_book)
 
 
 if __name__ == "__main__":
