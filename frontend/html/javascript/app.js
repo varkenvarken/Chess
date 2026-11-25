@@ -13,6 +13,10 @@ let renderedMoveHistory = [];
 
 const boardElement = document.querySelector('#board');
 const errorElement = document.querySelector('#error-message');
+const promotionDialog = document.querySelector('#promotion-dialog');
+const promotionOptions = document.querySelector('#promotion-options');
+
+document.querySelector('#promotion-cancel').addEventListener('click', () => promotionDialog.close());
 
 async function request(path, options = {}) {
     const response = await fetch(path, {
@@ -132,6 +136,39 @@ function renderHistory() {
     renderedMoveHistory = [...game.move_history];
 }
 
+function choosePromotionPiece(side) {
+    const choices = [
+        { piece: 'Q', name: 'Queen', notation: 'q' },
+        { piece: 'R', name: 'Rook', notation: 'r' },
+        { piece: 'B', name: 'Bishop', notation: 'b' },
+        { piece: 'k', name: 'Knight', notation: 'k' },
+    ];
+    let selectedPromotion = null;
+    promotionOptions.replaceChildren();
+
+    return new Promise((resolve) => {
+        promotionDialog.addEventListener('close', () => resolve(selectedPromotion), { once: true });
+        for (const choice of choices) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'promotion-option';
+            button.setAttribute('aria-label', `Promote to ${choice.name}`);
+            button.addEventListener('click', () => {
+                selectedPromotion = choice.notation;
+                promotionDialog.close();
+            });
+
+            const symbol = document.createElement('span');
+            symbol.className = `piece ${side.toLowerCase()}`;
+            symbol.textContent = glyphs[side][choice.piece];
+            symbol.setAttribute('aria-hidden', 'true');
+            button.append(symbol);
+            promotionOptions.append(button);
+        }
+        promotionDialog.showModal();
+    });
+}
+
 function handleSquareClick(squareName) {
     if (busy || game.engine_thinking || game.side_to_move !== game.player_side) return;
     const piece = game.board[squareName];
@@ -153,14 +190,26 @@ function handleSquareClick(squareName) {
 
 async function submitMove(start, end) {
     if (busy || game.engine_thinking || game.side_to_move !== game.player_side || start === end) return;
+    const movingPiece = game.board[start];
+    const promotionRank = movingPiece?.side === 'WHITE' ? '8' : '1';
+    const needsPromotion = movingPiece?.piece === 'P' && end[1] === promotionRank;
     busy = true;
     selectedSquare = null;
     errorElement.hidden = true;
     render();
+    let promotion = '';
+    if (needsPromotion) {
+        promotion = await choosePromotionPiece(movingPiece.side);
+        if (!promotion) {
+            busy = false;
+            render();
+            return;
+        }
+    }
     try {
         game = await request(`/api/games/${game.id}/moves`, {
             method: 'POST',
-            body: JSON.stringify({ move: `${start}${end}` }),
+            body: JSON.stringify({ move: `${start}${end}${promotion}` }),
         });
     } catch (error) {
         errorElement.textContent = error.message;

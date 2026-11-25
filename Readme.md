@@ -53,8 +53,13 @@ configured to discover tests in `tests/` with pytest.
 
 - [x] options to let the user limit the max depth and evaluation time in the frontend when creating a new game
 
-- [ ] frontend: option to specify promotion piece wheb moving a pawn to the last rank
+- [x] frontend: option to specify promotion piece when moving a pawn to the last rank
 
 - [x] frontend: list of moves should be a scrolling panel
 
-- [ ] stale mate detection, both by having no moves that leave the king safe, or based on repeated same positions
+- [ ] core: stale mate detection, both by having no moves that leave the king safe, or based on repeated same positions
+
+- [ ] core: tiny opening book, just a few openings along the center, and just a few plies deep. For this we should have a way to hash the current board state, find possible moves, and select one at random. 
+
+- [ ] core + front-end: mate detection. If the machine does not have a valid move and the King is in check, it is a mate. If the side that has to move is white it should return a move '0-1' signalling defeat. If the side that has to move is black it should signal '1-0'. In the front end, upon receiving such a move , text should be shown white wins or black wins accordingly.
+
