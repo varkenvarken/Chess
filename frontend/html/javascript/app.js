@@ -9,6 +9,7 @@ let game = null;
 let selectedSquare = null;
 let busy = false;
 let pollTimer = null;
+let renderedMoveHistory = [];
 
 const boardElement = document.querySelector('#board');
 const errorElement = document.querySelector('#error-message');
@@ -114,6 +115,8 @@ function render() {
 function renderHistory() {
     const history = document.querySelector('#move-list');
     const empty = document.querySelector('#empty-history');
+    const historyChanged = game.move_history.length !== renderedMoveHistory.length
+        || game.move_history.some((move, index) => move !== renderedMoveHistory[index]);
     history.replaceChildren();
     empty.hidden = game.move_history.length > 0;
     for (let index = 0; index < game.move_history.length; index += 2) {
@@ -125,6 +128,8 @@ function renderHistory() {
         if (game.move_history[index + 1]) item.append(document.createTextNode(`  ${game.move_history[index + 1]}`));
         history.append(item);
     }
+    if (historyChanged) history.scrollTop = history.scrollHeight;
+    renderedMoveHistory = [...game.move_history];
 }
 
 function handleSquareClick(squareName) {
