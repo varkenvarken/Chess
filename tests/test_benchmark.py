@@ -46,8 +46,13 @@ def test_runengine_benchmark_records_completed_game_metrics():
 		if (match := MOVE_RESULT.fullmatch(line)) is not None
 	]
 	assert [result["ply"] for result in ply_results] == list(range(1, PLIES + 1)), result.stdout
-	assert all(result["positions"] > 0 for result in ply_results)
-	assert all(1 <= result["depth"] <= MAX_DEPTH for result in ply_results)
+	searched_plies = [result for result in ply_results if result["positions"] > 0]
+	assert searched_plies, "Expected at least one ply to use search instead of the opening book"
+	assert all(
+		(result["positions"] == 0 and result["depth"] == 0)
+		or (result["positions"] > 0 and 1 <= result["depth"] <= MAX_DEPTH)
+		for result in ply_results
+	)
 
 	commit_hash = subprocess.run(
 		["git", "rev-parse", "HEAD"],
