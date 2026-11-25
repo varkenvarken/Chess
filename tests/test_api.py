@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from engine.data import Field, Game, Move, Piece, PieceType, Side
@@ -133,3 +135,45 @@ def test_engine_checkmate_appends_the_winning_result(side, position, result):
 	main.play_engine_move(game, side)
 
 	assert game.move_history == [result]
+
+
+@pytest.mark.parametrize(
+	("side", "position", "move", "next_side"),
+	[
+		(
+			Side.black,
+			{
+				Field.h1: Piece(Side.white, PieceType.K),
+				Field.f3: Piece(Side.black, PieceType.K),
+				Field.g3: Piece(Side.black, PieceType.Q),
+			},
+			"g3g2",
+			Side.white,
+		),
+		(
+			Side.white,
+			{
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.f6: Piece(Side.white, PieceType.K),
+				Field.g6: Piece(Side.white, PieceType.Q),
+			},
+			"g6g7",
+			Side.black,
+		),
+	],
+)
+def test_engine_mating_move_appends_hashmark(monkeypatch, side, position, move, next_side):
+	game = Game(Side.white if side is Side.black else Side.black, max_depth=1, time_limit=1)
+	game.board.board = position
+	game.side_to_move = side
+	main.engine.choose_move(game.board, side, max_depth=1, time_limit=1)
+	monkeypatch.setattr(
+		main.engine,
+		"choose_move",
+		Mock(return_value=Move.from_string(move)),
+	)
+
+	main.play_engine_move(game, side)
+
+	assert game.move_history == [f"{move}#"]
+	assert game.side_to_move is next_side

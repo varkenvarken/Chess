@@ -75,8 +75,12 @@ def play_engine_move(game: Game, side: Side) -> None:
 		game.last_machine_move_metrics = engine.last_metrics
 		game.board.apply(engine_move)
 		promotion = engine_move.promotion.value.lower() if engine_move.promotion is not None else ""
-		game.move_history.append(f"{engine_move.start.name}{engine_move.end.name}{promotion}")
-		game.side_to_move = Side.black if side is Side.white else Side.white
+		next_side = Side.black if side is Side.white else Side.white
+		move_notation = f"{engine_move.start.name}{engine_move.end.name}{promotion}"
+		if engine.is_checkmate(game.board, next_side):
+			move_notation += "#"
+		game.move_history.append(move_notation)
+		game.side_to_move = next_side
 
 
 def complete_engine_turn(game: Game, side: Side) -> None:

@@ -38,8 +38,13 @@ function lastMachineMoveDestination(gameState) {
     return null;
 }
 
-function checkmateMessage(moveHistory) {
-    const result = moveHistory[moveHistory.length - 1];
+function checkmateMessage(gameState) {
+    const lastMove = gameState.move_history[gameState.move_history.length - 1];
+    if (lastMove?.endsWith('#')) {
+        const defeatedSide = gameState.side_to_move === 'WHITE' ? 'White' : 'Black';
+        return `${defeatedSide} is checkmated.`;
+    }
+    const result = lastMove;
     if (result === '1-0') return 'White wins by checkmate.';
     if (result === '0-1') return 'Black wins by checkmate.';
     return null;
@@ -48,7 +53,7 @@ function checkmateMessage(moveHistory) {
 function render() {
     if (!game) return;
     boardElement.replaceChildren();
-    const resultMessage = checkmateMessage(game.move_history);
+    const resultMessage = checkmateMessage(game);
     const lastMachineSquare = lastMachineMoveDestination(game);
     const displayFiles = game.player_side === 'BLACK' ? [...files].reverse() : files;
     const displayRanks = game.player_side === 'BLACK' ? [...ranks].reverse() : ranks;
