@@ -1,6 +1,6 @@
 # Chess
 
-[![Tests](https://github.com/varkenvarken/Chess/actions/workflows/tests.yml/badge.svg)](https://github.com/varkenvarken/Chess/actions/workflows/tests.yml)
+[![Tests](https://github.com/varkenvarken/Chess/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/varkenvarken/Chess/actions/workflows/tests.yml)
 ![Coverage](./coverage.svg)
 
 ## Run
