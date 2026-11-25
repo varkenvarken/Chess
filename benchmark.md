@@ -77,3 +77,13 @@
 - Total positions examined: 33239
 - Average positions per ply: 1661.95
 - Average depth reached per ply: 2.05
+
+## Benchmark 2026-11-25T18:45:08+00:00
+
+- Commit: `2108edc603feee8c70bacab5865ae9a567de2294`
+- Maximum depth: 10
+- Time limit per ply: 2 seconds
+- Completed plies: 20
+- Total positions examined: 34318
+- Average positions per ply: 1715.90
+- Average depth reached per ply: 1.80
