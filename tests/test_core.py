@@ -46,6 +46,26 @@ def test_legal_moves_do_not_leave_the_king_in_check():
 	assert not engine.is_move_valid(board, Move.from_string("e2d2"), Side.white)
 
 
+def test_is_checkmate_distinguishes_checkmate_from_stalemate():
+	engine = ChessEngine()
+	checkmate = ChessBoard()
+	checkmate.board = {
+		Field.h8: Piece(Side.black, PieceType.K),
+		Field.f6: Piece(Side.white, PieceType.K),
+		Field.g7: Piece(Side.white, PieceType.Q),
+	}
+	stalemate = ChessBoard()
+	stalemate.board = {
+		Field.h8: Piece(Side.black, PieceType.K),
+		Field.f7: Piece(Side.white, PieceType.K),
+		Field.g6: Piece(Side.white, PieceType.Q),
+	}
+
+	assert engine.is_checkmate(checkmate, Side.black)
+	assert not engine.is_checkmate(stalemate, Side.black)
+	assert not engine.is_checkmate(ChessBoard(), Side.black)
+
+
 def test_square_attack_detects_a_clear_line_and_respects_blockers():
 	engine = ChessEngine()
 	position = {

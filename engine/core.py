@@ -51,6 +51,14 @@ class ChessEngine:
 			for candidate in self._legal_moves(board.board, side)
 		)
 
+	def is_checkmate(self, board: ChessBoard, side: Side) -> bool:
+		position = board.board
+		if not any(
+			piece.side is side and piece.piece is PieceType.K for piece in position.values()
+		):
+			return False
+		return self._is_in_check(position, side) and next(self._legal_moves(position, side), None) is None
+
 	def choose_move(
 		self,
 		board: ChessBoard,

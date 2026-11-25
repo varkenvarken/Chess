@@ -31,18 +31,28 @@ async function request(path, options = {}) {
 function lastMachineMoveDestination(gameState) {
     const machineMoveParity = gameState.player_side === 'WHITE' ? 1 : 0;
     for (let index = gameState.move_history.length - 1; index >= 0; index -= 1) {
-        if (index % 2 === machineMoveParity) return gameState.move_history[index].slice(2, 4);
+        const move = gameState.move_history[index];
+        if (move.length < 4) continue;
+        if (index % 2 === machineMoveParity) return move.slice(2, 4);
     }
+    return null;
+}
+
+function checkmateMessage(moveHistory) {
+    const result = moveHistory[moveHistory.length - 1];
+    if (result === '1-0') return 'White wins by checkmate.';
+    if (result === '0-1') return 'Black wins by checkmate.';
     return null;
 }
 
 function render() {
     if (!game) return;
     boardElement.replaceChildren();
+    const resultMessage = checkmateMessage(game.move_history);
     const lastMachineSquare = lastMachineMoveDestination(game);
     const displayFiles = game.player_side === 'BLACK' ? [...files].reverse() : files;
     const displayRanks = game.player_side === 'BLACK' ? [...ranks].reverse() : ranks;
-    const playerCanMove = !busy && !game.engine_thinking && game.side_to_move === game.player_side;
+    const playerCanMove = !resultMessage && !busy && !game.engine_thinking && game.side_to_move === game.player_side;
     for (let rankIndex = 0; rankIndex < displayRanks.length; rankIndex += 1) {
         for (let fileIndex = 0; fileIndex < displayFiles.length; fileIndex += 1) {
             const squareName = `${displayFiles[fileIndex]}${displayRanks[rankIndex]}`;
@@ -92,23 +102,27 @@ function render() {
 
     const sideName = game.player_side === 'WHITE' ? 'White' : 'Black';
     const engineSideName = game.player_side === 'WHITE' ? 'Black' : 'White';
-    document.querySelector('#turn-marker').textContent = game.engine_thinking
+    document.querySelector('#turn-marker').textContent = resultMessage || (game.engine_thinking
         ? `${engineSideName} is thinking`
-        : `${sideName} to move`;
+        : `${sideName} to move`);
     const selectedPiece = selectedSquare ? game.board[selectedSquare] : null;
-    const hint = busy
-        ? 'Sending move…'
-        : game.engine_thinking
-            ? `${engineSideName} is thinking…`
-            : selectedPiece?.piece === 'K'
-                ? 'Select c1 or g1 to attempt castling when legal'
-                : `${sideName} to move · drag a piece or select two squares`;
+    const hint = resultMessage
+        ? 'Game over.'
+        : busy
+            ? 'Sending move…'
+            : game.engine_thinking
+                ? `${engineSideName} is thinking…`
+                : selectedPiece?.piece === 'K'
+                    ? 'Select c1 or g1 to attempt castling when legal'
+                    : `${sideName} to move · drag a piece or select two squares`;
     document.querySelector('#board-hint').textContent = hint;
     document.querySelector('#game-id').textContent = game.id;
-    document.querySelector('#status-copy').textContent = `${game.move_history.length ? `${game.move_history.length} half-move${game.move_history.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;
+    const playedMoves = game.move_history.filter((move) => move !== '1-0' && move !== '0-1');
+    document.querySelector('#status-copy').textContent = resultMessage
+        || `${playedMoves.length ? `${playedMoves.length} half-move${playedMoves.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;
     document.querySelector('#game-time-limit').textContent = `${game.time_limit.toLocaleString(undefined, { maximumFractionDigits: 3 })} s`;
     document.querySelector('#game-max-depth').textContent = String(game.max_depth);
-    document.querySelector('#move-count').textContent = String(game.move_history.length);
+    document.querySelector('#move-count').textContent = String(playedMoves.length);
     const metrics = game.last_machine_move_metrics;
     document.querySelector('#metric-time').textContent = metrics ? `${metrics.time_seconds.toFixed(3)} s` : '—';
     document.querySelector('#metric-positions').textContent = metrics ? metrics.positions_evaluated.toLocaleString() : '—';
@@ -119,17 +133,18 @@ function render() {
 function renderHistory() {
     const history = document.querySelector('#move-list');
     const empty = document.querySelector('#empty-history');
+    const moves = game.move_history.filter((move) => move !== '1-0' && move !== '0-1');
     const historyChanged = game.move_history.length !== renderedMoveHistory.length
         || game.move_history.some((move, index) => move !== renderedMoveHistory[index]);
     history.replaceChildren();
-    empty.hidden = game.move_history.length > 0;
-    for (let index = 0; index < game.move_history.length; index += 2) {
+    empty.hidden = moves.length > 0;
+    for (let index = 0; index < moves.length; index += 2) {
         const item = document.createElement('li');
         const number = document.createElement('span');
         number.className = 'move-number';
         number.textContent = `${Math.floor(index / 2) + 1}.`;
-        item.append(number, document.createTextNode(game.move_history[index]));
-        if (game.move_history[index + 1]) item.append(document.createTextNode(`  ${game.move_history[index + 1]}`));
+        item.append(number, document.createTextNode(moves[index]));
+        if (moves[index + 1]) item.append(document.createTextNode(`  ${moves[index + 1]}`));
         history.append(item);
     }
     if (historyChanged) history.scrollTop = history.scrollHeight;

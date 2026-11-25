@@ -61,5 +61,5 @@ configured to discover tests in `tests/` with pytest.
 
 - [ ] core: tiny opening book, just a few openings along the center, and just a few plies deep. For this we should have a way to hash the current board state, find possible moves, and select one at random. 
 
-- [ ] core + front-end: mate detection. If the machine does not have a valid move and the King is in check, it is a mate. If the side that has to move is white it should return a move '0-1' signalling defeat. If the side that has to move is black it should signal '1-0'. In the front end, upon receiving such a move , text should be shown white wins or black wins accordingly.
+- [x] core + front-end: mate detection. If the machine does not have a valid move and the King is in check, it is a mate. If the side that has to move is white it should return a move '0-1' signalling defeat. If the side that has to move is black it should signal '1-0'. In the front end, upon receiving such a move , text should be shown white wins or black wins accordingly.
 

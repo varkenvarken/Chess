@@ -1,4 +1,6 @@
-from engine.data import Move, PieceType, Side
+import pytest
+
+from engine.data import Field, Game, Move, Piece, PieceType, Side
 from server import main
 
 
@@ -98,3 +100,36 @@ def test_black_player_game_starts_with_engine_move(api_client, monkeypatch):
 	assert response.json()["move_history"] == ["e2e4"]
 	assert response.json()["engine_thinking"] is False
 	assert response.json()["board"]["e4"]["piece"] == PieceType.P.value
+
+
+@pytest.mark.parametrize(
+	("side", "position", "result"),
+	[
+		(
+			Side.black,
+			{
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.f6: Piece(Side.white, PieceType.K),
+				Field.g7: Piece(Side.white, PieceType.Q),
+			},
+			"1-0",
+		),
+		(
+			Side.white,
+			{
+				Field.h1: Piece(Side.white, PieceType.K),
+				Field.f3: Piece(Side.black, PieceType.K),
+				Field.g2: Piece(Side.black, PieceType.Q),
+			},
+			"0-1",
+		),
+	],
+)
+def test_engine_checkmate_appends_the_winning_result(side, position, result):
+	game = Game(Side.white if side is Side.black else Side.black)
+	game.board.board = position
+	game.side_to_move = side
+
+	main.play_engine_move(game, side)
+
+	assert game.move_history == [result]

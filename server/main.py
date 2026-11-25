@@ -67,6 +67,9 @@ def play_engine_move(game: Game, side: Side) -> None:
 		game.board, side, max_depth=game.max_depth, time_limit=game.time_limit
 	)
 	if engine_move is None:
+		with game.state_lock:
+			if engine.is_checkmate(game.board, side):
+				game.move_history.append("0-1" if side is Side.white else "1-0")
 		return
 	with game.state_lock:
 		game.last_machine_move_metrics = engine.last_metrics
