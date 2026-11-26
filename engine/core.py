@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from random import choice
 from threading import local
@@ -12,6 +13,16 @@ from line_profiler import profile
 
 class _SearchTimeout(Exception):
 	pass
+
+
+@dataclass(slots=True)
+class _MoveUndo:
+	position: dict[Field, Piece]
+	piece: Piece
+	piece_state: tuple[PieceType, bool, bool]
+	rook: Piece | None
+	rook_state: tuple[PieceType, bool, bool] | None
+	special_pieces: tuple[Piece, ...]
 
 
 class ChessEngine:
@@ -87,8 +98,8 @@ class ChessEngine:
 		started_at = monotonic()
 		metrics = SearchMetrics()
 		try:
-			position = board.board
-			moves = list(self._legal_moves(position, side))
+			position = self._copy_position(board.board)
+			moves = list(self._legal_moves(position, side, search_position=True))
 			if not moves:
 				return None
 			book_moves = self._opening_book.get(self._position_key(position, side), [])
@@ -110,18 +121,21 @@ class ChessEngine:
 					preferred_move = principal_variation[0] if principal_variation else None
 					for move in self._order_moves(moves, preferred_move):
 						self._check_time(deadline)
-						next_position = self._apply(position, move)
-						score, child_pv = self._minimax(
-							next_position,
-							next_side,
-							depth - 1,
-							alpha,
-							beta,
-							deadline,
-							metrics,
-							1,
-							principal_variation,
-						)
+						undo = self._make_move(position, move)
+						try:
+							score, child_pv = self._minimax(
+								position,
+								next_side,
+								depth - 1,
+								alpha,
+								beta,
+								deadline,
+								metrics,
+								1,
+								principal_variation,
+							)
+						finally:
+							self._unmake_move(position, undo)
 						if (maximizing and score > iteration_score) or (
 							not maximizing and score < iteration_score
 						):
@@ -209,7 +223,7 @@ class ChessEngine:
 		self._check_time(deadline)
 		metrics.positions_evaluated += 1
 		metrics.max_depth = max(metrics.max_depth, ply)
-		moves = list(self._legal_moves(position, side))
+		moves = list(self._legal_moves(position, side, search_position=True))
 		if not moves:
 			if self._is_in_check(position, side):
 				return (-self.MATE_SCORE if side is Side.black else self.MATE_SCORE), ()
@@ -224,17 +238,21 @@ class ChessEngine:
 			next_side = Side.white
 			best_pv: tuple[Move, ...] = ()
 			for move in moves:
-				child_score, child_pv = self._minimax(
-					self._apply(position, move),
-					next_side,
-					depth - 1,
-					alpha,
-					beta,
-					deadline,
-					metrics,
-					ply + 1,
-					principal_variation,
-				)
+				undo = self._make_move(position, move)
+				try:
+					child_score, child_pv = self._minimax(
+						position,
+						next_side,
+						depth - 1,
+						alpha,
+						beta,
+						deadline,
+						metrics,
+						ply + 1,
+						principal_variation,
+					)
+				finally:
+					self._unmake_move(position, undo)
 				if child_score > score:
 					score = child_score
 					best_pv = (move, *child_pv)
@@ -246,17 +264,21 @@ class ChessEngine:
 			next_side = Side.black
 			best_pv = ()
 			for move in moves:
-				child_score, child_pv = self._minimax(
-					self._apply(position, move),
-					next_side,
-					depth - 1,
-					alpha,
-					beta,
-					deadline,
-					metrics,
-					ply + 1,
-					principal_variation,
-				)
+				undo = self._make_move(position, move)
+				try:
+					child_score, child_pv = self._minimax(
+						position,
+						next_side,
+						depth - 1,
+						alpha,
+						beta,
+						deadline,
+						metrics,
+						ply + 1,
+						principal_variation,
+					)
+				finally:
+					self._unmake_move(position, undo)
 				if child_score < score:
 					score = child_score
 					best_pv = (move, *child_pv)
@@ -297,6 +319,73 @@ class ChessEngine:
 		if monotonic() >= deadline:
 			raise _SearchTimeout
 
+	@staticmethod
+	def _copy_position(position: dict[Field, Piece]) -> dict[Field, Piece]:
+		return {
+			field: Piece(piece.side, piece.piece, moved=piece.moved, special=piece.special)
+			for field, piece in position.items()
+		}
+
+	def _make_move(self, position: dict[Field, Piece], move: Move) -> _MoveUndo:
+		piece = position[move.start]
+		piece_state = (piece.piece, piece.moved, piece.special)
+		is_castling = piece.piece is PieceType.K and abs(move.end.value[0] - move.start.value[0]) == 2
+		is_pawn_double_step = (
+			piece.piece is PieceType.P
+			and move.start.value[0] == move.end.value[0]
+			and abs(move.end.value[1] - move.start.value[1]) == 2
+		)
+		is_en_passant = (
+			piece.piece is PieceType.P
+			and move.start.value[0] != move.end.value[0]
+			and move.end not in position
+		)
+
+		rook: Piece | None = None
+		rook_state: tuple[PieceType, bool, bool] | None = None
+		if is_castling:
+			rank = move.start.value[1]
+			king_side = move.end.value[0] > move.start.value[0]
+			rook_start = Field((7 if king_side else 0, rank))
+			rook = position[rook_start]
+			rook_state = (rook.piece, rook.moved, rook.special)
+
+		special_pieces = tuple(candidate for candidate in position.values() if candidate.special)
+		undo = _MoveUndo(position.copy(), piece, piece_state, rook, rook_state, special_pieces)
+		for special_piece in special_pieces:
+			special_piece.special = False
+
+		position.pop(move.start)
+		if is_en_passant:
+			position.pop(Field((move.end.value[0], move.start.value[1])), None)
+		piece.moved = True
+		piece.special = is_castling or is_pawn_double_step
+		if move.promotion is not None:
+			piece.piece = move.promotion
+		position[move.end] = piece
+
+		if is_castling:
+			rank = move.start.value[1]
+			king_side = move.end.value[0] > move.start.value[0]
+			rook_start = Field((7 if king_side else 0, rank))
+			rook_end = Field((5 if king_side else 3, rank))
+			rook = position.pop(rook_start)
+			rook.moved = True
+			rook.special = False
+			position[rook_end] = rook
+
+		return undo
+
+	@staticmethod
+	def _unmake_move(position: dict[Field, Piece], undo: _MoveUndo) -> None:
+		position.clear()
+		position.update(undo.position)
+		undo.piece.piece, undo.piece.moved, undo.piece.special = undo.piece_state
+		if undo.rook is not None and undo.rook_state is not None:
+			undo.rook.piece, undo.rook.moved, undo.rook.special = undo.rook_state
+		for special_piece in undo.special_pieces:
+			special_piece.special = True
+
 	@profile
 	def _apply(self, position: dict[Field, Piece], move: Move) -> dict[Field, Piece]:
 		next_position = {
@@ -330,7 +419,15 @@ class ChessEngine:
 			next_position[rook_end] = Piece(rook.side, rook.piece, moved=True, special=False)
 		return next_position
 
-	def _legal_moves(self, position: dict[Field, Piece], side: Side) -> Iterator[Move]:
+	def _legal_moves(
+		self,
+		position: dict[Field, Piece],
+		side: Side,
+		*,
+		search_position: bool = False,
+	) -> Iterator[Move]:
+		if not search_position:
+			position = self._copy_position(position)
 		king_square = next(
 			(
 				field
@@ -344,13 +441,17 @@ class ChessEngine:
 
 		attacking_side = Side.white if side is Side.black else Side.black
 		for move in self._pseudo_legal_moves(position, side):
-			next_position = self._apply(position, move)
-			next_king_square = move.end if move.start is king_square else king_square
-			if not self._is_square_attacked(next_position, next_king_square, attacking_side):
+			undo = self._make_move(position, move)
+			try:
+				next_king_square = move.end if move.start is king_square else king_square
+				is_attacked = self._is_square_attacked(position, next_king_square, attacking_side)
+			finally:
+				self._unmake_move(position, undo)
+			if not is_attacked:
 				yield move
 
 	def _pseudo_legal_moves(self, position: dict[Field, Piece], side: Side) -> Iterator[Move]:
-		for start, piece in position.items():
+		for start, piece in tuple(position.items()):
 			if piece.side is not side:
 				continue
 			x, y = start.value

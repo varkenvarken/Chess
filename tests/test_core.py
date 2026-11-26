@@ -138,6 +138,110 @@ def test_apply_copies_position_and_marks_pawn_double_step(started_board):
 	assert Field.e2 not in next_position
 
 
+@pytest.mark.parametrize(
+	("position", "notation"),
+	[
+		pytest.param(
+			{
+				Field.e1: Piece(Side.white, PieceType.K),
+				Field.e8: Piece(Side.black, PieceType.K),
+				Field.e2: Piece(Side.white, PieceType.P),
+			},
+			"e2e4",
+			id="pawn-double-step",
+		),
+		pytest.param(
+			{
+				Field.e1: Piece(Side.white, PieceType.K),
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.a1: Piece(Side.white, PieceType.R),
+				Field.a8: Piece(Side.black, PieceType.P),
+			},
+			"a1a8",
+			id="capture",
+		),
+		pytest.param(
+			{
+				Field.a1: Piece(Side.white, PieceType.K),
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.e5: Piece(Side.white, PieceType.P),
+				Field.d5: Piece(Side.black, PieceType.P, moved=True, special=True),
+			},
+			"e5d6",
+			id="en-passant",
+		),
+		pytest.param(
+			{
+				Field.e1: Piece(Side.white, PieceType.K),
+				Field.h1: Piece(Side.white, PieceType.R),
+				Field.e8: Piece(Side.black, PieceType.K),
+			},
+			"e1g1",
+			id="castling",
+		),
+		pytest.param(
+			{
+				Field.a1: Piece(Side.white, PieceType.K),
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.b7: Piece(Side.white, PieceType.P),
+			},
+			"b7b8q",
+			id="promotion",
+		),
+	],
+)
+def test_make_unmake_matches_apply_and_restores_position(position, notation):
+	engine = ChessEngine(use_opening_book=False)
+	working_position = engine._copy_position(position)
+	original_items = tuple(working_position.items())
+	original_states = {
+		id(piece): (piece.piece, piece.moved, piece.special)
+		for piece in working_position.values()
+	}
+	move = Move.from_string(notation)
+	expected_position = engine._apply(working_position, move)
+
+	undo = engine._make_move(working_position, move)
+
+	assert working_position == expected_position
+	engine._unmake_move(working_position, undo)
+
+	assert tuple(working_position.items()) == original_items
+	for field, piece in original_items:
+		assert working_position[field] is piece
+		assert (piece.piece, piece.moved, piece.special) == original_states[id(piece)]
+
+
+def test_search_restores_position_when_recursive_search_raises(started_board, monkeypatch):
+	class CapturingEngine(ChessEngine):
+		def _copy_position(self, position):
+			self.search_position = super()._copy_position(position)
+			return self.search_position
+
+	engine = CapturingEngine(max_depth=2, time_limit=5, use_opening_book=False)
+	checks = 0
+
+	def fail_in_recursive_search(deadline):
+		nonlocal checks
+		checks += 1
+		if checks == 2:
+			raise RuntimeError("forced search failure")
+
+	monkeypatch.setattr(engine, "_check_time", fail_in_recursive_search)
+	original_position = tuple(
+		(field, piece.side, piece.piece, piece.moved, piece.special)
+		for field, piece in started_board.board.items()
+	)
+
+	with pytest.raises(RuntimeError, match="forced search failure"):
+		engine.choose_move(started_board, Side.white)
+
+	assert tuple(
+		(field, piece.side, piece.piece, piece.moved, piece.special)
+		for field, piece in engine.search_position.items()
+	) == original_position
+
+
 def test_legal_moves_include_en_passant():
 	engine = ChessEngine()
 	position = {
