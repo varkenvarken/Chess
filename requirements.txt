@@ -1,4 +1,4 @@
-fastapi
-uvicorn
-coolname
-line_profiler[all]
+fastapi==0.165.0
+uvicorn==0.54.0
+coolname==5.0.0
+line_profiler[all]==5.1.0
