@@ -25,6 +25,20 @@ class _MoveUndo:
 	special_pieces: tuple[Piece, ...]
 
 
+@dataclass(slots=True)
+class _SearchPosition:
+	cells: list[int]
+	piece_squares: list[int]
+	king_squares: list[int]
+
+
+@dataclass(slots=True)
+class _SearchUndo:
+	cells: list[int]
+	piece_squares: list[int]
+	king_squares: list[int]
+
+
 class ChessEngine:
 	"""Material-only minimax engine with iterative deepening and alpha-beta pruning."""
 
@@ -42,6 +56,20 @@ class ChessEngine:
 	_KING_STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 	_ROOK_DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 	_BISHOP_DIRECTIONS = ((1, 1), (1, -1), (-1, 1), (-1, -1))
+	_PIECE_CODES = {
+		PieceType.P: 1,
+		PieceType.R: 2,
+		PieceType.B: 3,
+		PieceType.k: 4,
+		PieceType.K: 5,
+		PieceType.Q: 6,
+	}
+	_CODE_PIECES = {code: piece for piece, code in _PIECE_CODES.items()}
+	_PIECE_MASK = 0b000111
+	_BLACK_MASK = 0b001000
+	_MOVED_MASK = 0b010000
+	_SPECIAL_MASK = 0b100000
+	_FIELDS_BY_SQUARE = tuple(Field((square % 8, square // 8)) for square in range(64))
 
 	def __init__(
 		self,
@@ -98,11 +126,11 @@ class ChessEngine:
 		started_at = monotonic()
 		metrics = SearchMetrics()
 		try:
-			position = self._copy_position(board.board)
-			moves = list(self._legal_moves(position, side, search_position=True))
+			position = self._to_search_position(board.board)
+			moves = list(self._search_legal_moves(position, side))
 			if not moves:
 				return None
-			book_moves = self._opening_book.get(self._position_key(position, side), [])
+			book_moves = self._opening_book.get(self._position_key(board.board, side), [])
 			available_book_moves = [move for move in book_moves if move in moves]
 			if available_book_moves:
 				return choice(available_book_moves)
@@ -121,7 +149,7 @@ class ChessEngine:
 					preferred_move = principal_variation[0] if principal_variation else None
 					for move in self._order_moves(moves, preferred_move):
 						self._check_time(deadline)
-						undo = self._make_move(position, move)
+						undo = self._search_make_move(position, move)
 						try:
 							score, child_pv = self._minimax(
 								position,
@@ -135,7 +163,7 @@ class ChessEngine:
 								principal_variation,
 							)
 						finally:
-							self._unmake_move(position, undo)
+							self._search_unmake_move(position, undo)
 						if (maximizing and score > iteration_score) or (
 							not maximizing and score < iteration_score
 						):
@@ -208,9 +236,349 @@ class ChessEngine:
 		)
 		return side.value, pieces
 
+	@classmethod
+	def _to_search_position(cls, position: dict[Field, Piece]) -> _SearchPosition:
+		cells = [0] * 64
+		piece_squares: list[int] = []
+		king_squares = [-1, -1]
+		for field, piece in position.items():
+			x, y = field.value
+			square = y * 8 + x
+			code = cls._PIECE_CODES[piece.piece]
+			if piece.side is Side.black:
+				code |= cls._BLACK_MASK
+			if piece.moved:
+				code |= cls._MOVED_MASK
+			if piece.special:
+				code |= cls._SPECIAL_MASK
+			cells[square] = code
+			piece_squares.append(square)
+			if piece.piece is PieceType.K:
+				king_index = 0 if piece.side is Side.white else 1
+				if king_squares[king_index] == -1:
+					king_squares[king_index] = square
+		return _SearchPosition(cells, piece_squares, king_squares)
+
+	@classmethod
+	def _from_search_position(cls, position: _SearchPosition) -> dict[Field, Piece]:
+		board: dict[Field, Piece] = {}
+		for square in position.piece_squares:
+			code = position.cells[square]
+			if not code:
+				continue
+			board[cls._FIELDS_BY_SQUARE[square]] = Piece(
+				Side.black if code & cls._BLACK_MASK else Side.white,
+				cls._CODE_PIECES[code & cls._PIECE_MASK],
+				moved=bool(code & cls._MOVED_MASK),
+				special=bool(code & cls._SPECIAL_MASK),
+			)
+		return board
+
+	@classmethod
+	def _search_piece_side(cls, code: int) -> Side:
+		return Side.black if code & cls._BLACK_MASK else Side.white
+
+	@classmethod
+	def _search_piece_type(cls, code: int) -> PieceType:
+		return cls._CODE_PIECES[code & cls._PIECE_MASK]
+
+	@staticmethod
+	def _search_square(field: Field) -> int:
+		x, y = field.value
+		return y * 8 + x
+
+	@classmethod
+	def _search_move(cls, start: int, x: int, y: int, final_rank: int) -> Move:
+		return Move(
+			cls._FIELDS_BY_SQUARE[start],
+			Field((x, y)),
+			PieceType.Q if y == final_rank else None,
+		)
+
+	def _search_legal_moves(self, position: _SearchPosition, side: Side) -> Iterator[Move]:
+		king_index = 0 if side is Side.white else 1
+		king_square = position.king_squares[king_index]
+		if king_square < 0:
+			return
+
+		attacking_side = Side.white if side is Side.black else Side.black
+		for move in self._search_pseudo_legal_moves(position, side):
+			undo = self._search_make_move(position, move)
+			try:
+				next_king_square = self._search_square(move.end) if self._search_square(move.start) == king_square else king_square
+				is_attacked = self._search_is_square_attacked(position, next_king_square, attacking_side)
+			finally:
+				self._search_unmake_move(position, undo)
+			if not is_attacked:
+				yield move
+
+	def _search_pseudo_legal_moves(self, position: _SearchPosition, side: Side) -> Iterator[Move]:
+		for start in position.piece_squares:
+			piece_code = position.cells[start]
+			if not piece_code or self._search_piece_side(piece_code) is not side:
+				continue
+			x, y = start % 8, start // 8
+			piece_type = self._search_piece_type(piece_code)
+
+			if piece_type is PieceType.P:
+				direction = 1 if side is Side.white else -1
+				start_rank = 1 if side is Side.white else 6
+				final_rank = 7 if side is Side.white else 0
+				forward_y = y + direction
+				if 0 <= forward_y < 8 and position.cells[forward_y * 8 + x] == 0:
+					yield self._search_move(start, x, forward_y, final_rank)
+					double_y = y + 2 * direction
+					if y == start_rank and not piece_code & self._MOVED_MASK and position.cells[double_y * 8 + x] == 0:
+						yield Move(self._FIELDS_BY_SQUARE[start], Field((x, double_y)))
+				for target_x in (x - 1, x + 1):
+					if not 0 <= target_x < 8 or not 0 <= forward_y < 8:
+						continue
+					target_square = forward_y * 8 + target_x
+					target = position.cells[target_square]
+					if target and self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K:
+						yield self._search_move(start, target_x, forward_y, final_rank)
+					elif y == (4 if side is Side.white else 3):
+						victim = position.cells[y * 8 + target_x]
+						if (
+							victim
+							and self._search_piece_side(victim) is not side
+							and self._search_piece_type(victim) is PieceType.P
+							and victim & self._MOVED_MASK
+							and victim & self._SPECIAL_MASK
+						):
+							yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
+				continue
+
+			if piece_type is PieceType.k:
+				for dx, dy in self._KNIGHT_STEPS:
+					yield from self._search_step_move(position, side, start, x + dx, y + dy)
+				continue
+
+			if piece_type is PieceType.K:
+				for dx, dy in self._KING_STEPS:
+					yield from self._search_step_move(position, side, start, x + dx, y + dy)
+				yield from self._search_castling_moves(position, side, start, piece_code)
+				continue
+
+			directions: tuple[tuple[int, int], ...] = ()
+			if piece_type in (PieceType.R, PieceType.Q):
+				directions += self._ROOK_DIRECTIONS
+			if piece_type in (PieceType.B, PieceType.Q):
+				directions += self._BISHOP_DIRECTIONS
+			for dx, dy in directions:
+				target_x, target_y = x + dx, y + dy
+				while 0 <= target_x < 8 and 0 <= target_y < 8:
+					target_square = target_y * 8 + target_x
+					target = position.cells[target_square]
+					if not target:
+						yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
+					else:
+						if self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K:
+							yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
+						break
+					target_x += dx
+					target_y += dy
+
+	def _search_castling_moves(
+		self,
+		position: _SearchPosition,
+		side: Side,
+		king_start: int,
+		king_code: int,
+	) -> Iterator[Move]:
+		home_rank = 0 if side is Side.white else 7
+		if king_code & self._MOVED_MASK or king_start != home_rank * 8 + 4:
+			return
+
+		attacking_side = Side.white if side is Side.black else Side.black
+		if self._search_is_square_attacked(position, king_start, attacking_side):
+			return
+
+		for king_side in (True, False):
+			rook_start = home_rank * 8 + (7 if king_side else 0)
+			rook_code = position.cells[rook_start]
+			if (
+				not rook_code
+				or self._search_piece_side(rook_code) is not side
+				or self._search_piece_type(rook_code) is not PieceType.R
+				or rook_code & self._MOVED_MASK
+			):
+				continue
+
+			empty_files = (5, 6) if king_side else (1, 2, 3)
+			if any(position.cells[home_rank * 8 + file_index] for file_index in empty_files):
+				continue
+
+			transit_square = home_rank * 8 + (5 if king_side else 3)
+			transit = _SearchPosition(
+				position.cells.copy(),
+				position.piece_squares.copy(),
+				position.king_squares.copy(),
+			)
+			transit.cells[king_start] = 0
+			transit.cells[transit_square] = self._PIECE_CODES[PieceType.K] | (
+				self._BLACK_MASK if side is Side.black else 0
+			) | self._MOVED_MASK
+			transit.piece_squares.remove(king_start)
+			transit.piece_squares.append(transit_square)
+			transit.king_squares[0 if side is Side.white else 1] = transit_square
+			if self._search_is_square_attacked(transit, transit_square, attacking_side):
+				continue
+
+			destination = home_rank * 8 + (6 if king_side else 2)
+			yield Move(self._FIELDS_BY_SQUARE[king_start], self._FIELDS_BY_SQUARE[destination])
+
+	def _search_step_move(
+		self,
+		position: _SearchPosition,
+		side: Side,
+		start: int,
+		x: int,
+		y: int,
+	) -> Iterator[Move]:
+		if not 0 <= x < 8 or not 0 <= y < 8:
+			return
+		target_square = y * 8 + x
+		target = position.cells[target_square]
+		if not target or (self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K):
+			yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
+
+	def _search_is_square_attacked(
+		self,
+		position: _SearchPosition,
+		square: int,
+		by_side: Side,
+	) -> bool:
+		target_x, target_y = square % 8, square // 8
+		for start in position.piece_squares:
+			code = position.cells[start]
+			if not code or self._search_piece_side(code) is not by_side:
+				continue
+			x, y = start % 8, start // 8
+			dx, dy = target_x - x, target_y - y
+			piece_type = self._search_piece_type(code)
+
+			if piece_type is PieceType.P:
+				pawn_direction = 1 if by_side is Side.white else -1
+				if abs(dx) == 1 and dy == pawn_direction:
+					return True
+			elif piece_type is PieceType.k:
+				if (dx, dy) in self._KNIGHT_STEPS:
+					return True
+			elif piece_type is PieceType.K:
+				if max(abs(dx), abs(dy)) == 1:
+					return True
+			elif piece_type in (PieceType.R, PieceType.B, PieceType.Q):
+				is_straight = dx == 0 or dy == 0
+				is_diagonal = abs(dx) == abs(dy)
+				if piece_type is PieceType.R and not is_straight:
+					continue
+				if piece_type is PieceType.B and not is_diagonal:
+					continue
+				if piece_type is PieceType.Q and not (is_straight or is_diagonal):
+					continue
+				step_x = (dx > 0) - (dx < 0)
+				step_y = (dy > 0) - (dy < 0)
+				path_x, path_y = x + step_x, y + step_y
+				while (path_x, path_y) != (target_x, target_y):
+					if position.cells[path_y * 8 + path_x]:
+						break
+					path_x += step_x
+					path_y += step_y
+				else:
+					return True
+		return False
+
+	def _search_is_in_check(self, position: _SearchPosition, side: Side) -> bool:
+		king_square = position.king_squares[0 if side is Side.white else 1]
+		if king_square < 0:
+			return True
+		attacking_side = Side.white if side is Side.black else Side.black
+		return self._search_is_square_attacked(position, king_square, attacking_side)
+
+	def _search_evaluate(self, position: _SearchPosition) -> int:
+		if position.king_squares[1] < 0:
+			return -self.MATE_SCORE
+		if position.king_squares[0] < 0:
+			return self.MATE_SCORE
+
+		score = 0
+		for square in position.piece_squares:
+			code = position.cells[square]
+			value = self.PIECE_VALUES[self._search_piece_type(code)]
+			score += value if code & self._BLACK_MASK else -value
+		return score
+
+	def _search_make_move(self, position: _SearchPosition, move: Move) -> _SearchUndo:
+		undo = _SearchUndo(
+			position.cells.copy(),
+			position.piece_squares.copy(),
+			position.king_squares.copy(),
+		)
+		start = self._search_square(move.start)
+		end = self._search_square(move.end)
+		piece_code = position.cells[start]
+		piece_type = self._search_piece_type(piece_code)
+		start_x, start_y = start % 8, start // 8
+		end_x, end_y = end % 8, end // 8
+		is_castling = piece_type is PieceType.K and abs(end_x - start_x) == 2
+		is_pawn_double_step = (
+			piece_type is PieceType.P and start_x == end_x and abs(end_y - start_y) == 2
+		)
+		is_capture = position.cells[end] != 0
+		is_en_passant = piece_type is PieceType.P and start_x != end_x and position.cells[end] == 0
+		for square in position.piece_squares:
+			position.cells[square] &= ~self._SPECIAL_MASK
+
+		piece_code = position.cells[start] | self._MOVED_MASK
+		piece_code &= ~self._SPECIAL_MASK
+		if is_castling or is_pawn_double_step:
+			piece_code |= self._SPECIAL_MASK
+		if move.promotion is not None:
+			piece_code = (piece_code & ~self._PIECE_MASK) | self._PIECE_CODES[move.promotion]
+
+		position.cells[start] = 0
+		position.piece_squares.remove(start)
+		if is_en_passant:
+			victim_square = start_y * 8 + end_x
+			position.cells[victim_square] = 0
+			position.piece_squares.remove(victim_square)
+		position.cells[end] = piece_code
+		if not is_capture:
+			position.piece_squares.append(end)
+
+		if is_castling:
+			king_side = end_x > start_x
+			rook_start = start_y * 8 + (7 if king_side else 0)
+			rook_end = start_y * 8 + (5 if king_side else 3)
+			rook_code = position.cells[rook_start]
+			position.cells[rook_start] = 0
+			position.piece_squares.remove(rook_start)
+			position.cells[rook_end] = (rook_code | self._MOVED_MASK) & ~self._SPECIAL_MASK
+			position.piece_squares.append(rook_end)
+
+		if piece_type is PieceType.K:
+			king_index = 0 if self._search_piece_side(piece_code) is Side.white else 1
+			position.king_squares[king_index] = next(
+				(
+					square
+					for square in position.piece_squares
+					if position.cells[square] & self._PIECE_MASK == self._PIECE_CODES[PieceType.K]
+					and bool(position.cells[square] & self._BLACK_MASK) == (king_index == 1)
+				),
+				-1,
+			)
+		return undo
+
+	@staticmethod
+	def _search_unmake_move(position: _SearchPosition, undo: _SearchUndo) -> None:
+		position.cells[:] = undo.cells
+		position.piece_squares[:] = undo.piece_squares
+		position.king_squares[:] = undo.king_squares
+
 	def _minimax(
 		self,
-		position: dict[Field, Piece],
+		position: _SearchPosition,
 		side: Side,
 		depth: int,
 		alpha: float,
@@ -223,13 +591,13 @@ class ChessEngine:
 		self._check_time(deadline)
 		metrics.positions_evaluated += 1
 		metrics.max_depth = max(metrics.max_depth, ply)
-		moves = list(self._legal_moves(position, side, search_position=True))
+		moves = list(self._search_legal_moves(position, side))
 		if not moves:
-			if self._is_in_check(position, side):
+			if self._search_is_in_check(position, side):
 				return (-self.MATE_SCORE if side is Side.black else self.MATE_SCORE), ()
-			return self._evaluate(position), ()
+			return self._search_evaluate(position), ()
 		if depth == 0:
-			return self._evaluate(position), ()
+			return self._search_evaluate(position), ()
 
 		preferred_move = principal_variation[ply] if ply < len(principal_variation) else None
 		moves = self._order_moves(moves, preferred_move)
@@ -238,7 +606,7 @@ class ChessEngine:
 			next_side = Side.white
 			best_pv: tuple[Move, ...] = ()
 			for move in moves:
-				undo = self._make_move(position, move)
+				undo = self._search_make_move(position, move)
 				try:
 					child_score, child_pv = self._minimax(
 						position,
@@ -252,7 +620,7 @@ class ChessEngine:
 						principal_variation,
 					)
 				finally:
-					self._unmake_move(position, undo)
+					self._search_unmake_move(position, undo)
 				if child_score > score:
 					score = child_score
 					best_pv = (move, *child_pv)
@@ -264,7 +632,7 @@ class ChessEngine:
 			next_side = Side.black
 			best_pv = ()
 			for move in moves:
-				undo = self._make_move(position, move)
+				undo = self._search_make_move(position, move)
 				try:
 					child_score, child_pv = self._minimax(
 						position,
@@ -278,7 +646,7 @@ class ChessEngine:
 						principal_variation,
 					)
 				finally:
-					self._unmake_move(position, undo)
+					self._search_unmake_move(position, undo)
 				if child_score < score:
 					score = child_score
 					best_pv = (move, *child_pv)
