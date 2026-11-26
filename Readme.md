@@ -32,6 +32,9 @@ CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runeng
 python -m line_profiler -rtmz profile_output.lprof
 ```
 
+```bash
+python -m cProfile -o /tmp/chess-search-profile.out -m scripts.benchmark_search --depth 3 --repeats 1 --warmups 1
+```
 ## Tests
 
 Install the test dependencies and run the suite with:

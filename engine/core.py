@@ -640,6 +640,7 @@ class ChessEngine:
 		if not target or (((target & self._BLACK_MASK) != 0) != (side_index == 1) and (target & self._PIECE_MASK) != self._PIECE_CODES[PieceType.K]):
 			yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
 
+	@profile
 	def _search_is_square_attacked(
 		self,
 		position: _SearchPosition,
