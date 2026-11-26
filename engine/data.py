@@ -85,7 +85,7 @@ class Field(Tuple[int,int], Enum):
     h7 = 7,6
     h8 = 7,7
 
-@dataclass
+@dataclass(slots=True)
 class Piece:
     side:Side
     piece:PieceType

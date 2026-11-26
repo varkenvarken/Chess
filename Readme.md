@@ -20,7 +20,7 @@ CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=10 python -m profiling.samplin
 python -m profiling.sampling replay --pstats profile.bin
 ```
 
-The script plays up to the requested number of half-moves, printing each move and its search metrics. It uses `CHESS_ENGINE_MAX_DEPTH` and `CHESS_ENGINE_TIME_LIMIT` for the same defaults as the server. `--plys` is also accepted as an alias for `--plies`.
+The script plays up to the requested number of half-moves, printing each move and its search metrics. It uses `CHESS_ENGINE_MAX_DEPTH` and `CHESS_ENGINE_TIME_LIMIT` for the same defaults as the server. Pass `--no-opening-book` to make it search every move; `--plys` is also accepted as an alias for `--plies`.
 
 When starting a game, set its search time limit (seconds) and maximum depth in the interface. Leave either field blank to use `CHESS_ENGINE_TIME_LIMIT` (default `1.0`) or `CHESS_ENGINE_MAX_DEPTH` (default `3`). The `POST /api/games` endpoint accepts the same settings as `time_limit` and `max_depth`.
 
@@ -28,7 +28,7 @@ The engine loads its short opening book from [engine/opening_book.txt](./engine/
 
 Alternatively, for line-by-line profiling decorate interesting function with @profile and use:
 ```bash
-CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runengine.py --plies 8
+CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runengine.py --no-opening-book --plies 8
 python -m line_profiler -rtmz profile_output.lprof
 ```
 
@@ -42,8 +42,9 @@ python -m pytest
 ```
 
 The benchmark runs as part of the full suite and can also be run alone with
-`python -m pytest -m benchmark`. Each successful run appends its commit hash and
-search metrics to [benchmark.md](./benchmark.md). The coverage badge measures
+`python -m pytest -m benchmark`. It disables the opening book so all plies
+exercise search. Each successful run appends its commit hash and search metrics
+to [benchmark.md](./benchmark.md). The coverage badge measures
 `engine/` and `server/` and is refreshed by the push workflow. VS Code is
 configured to discover tests in `tests/` with pytest.
 

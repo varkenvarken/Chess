@@ -32,7 +32,13 @@ class ChessEngine:
 	_ROOK_DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 	_BISHOP_DIRECTIONS = ((1, 1), (1, -1), (-1, 1), (-1, -1))
 
-	def __init__(self, max_depth: int = 3, time_limit: float = 1.0) -> None:
+	def __init__(
+		self,
+		max_depth: int = 3,
+		time_limit: float = 1.0,
+		*,
+		use_opening_book: bool = True,
+	) -> None:
 		if max_depth < 1:
 			raise ValueError("max_depth must be at least 1")
 		if time_limit <= 0:
@@ -40,7 +46,7 @@ class ChessEngine:
 		self.max_depth = max_depth
 		self.time_limit = time_limit
 		self._call_state = local()
-		self._opening_book = self._load_opening_book()
+		self._opening_book = self._load_opening_book() if use_opening_book else {}
 
 	@property
 	def last_metrics(self) -> SearchMetrics:
