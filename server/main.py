@@ -88,7 +88,8 @@ def play_engine_move(game: Game, side: Side) -> None:
     with game.state_lock:
         game.last_machine_move_metrics = engine.last_metrics
         game.board.apply(engine_move)
-        promotion = engine_move.promotion.value.lower() if engine_move.promotion is not None else ""
+        promotion = engine_move.promotion.value.lower(
+        ) if engine_move.promotion is not None else ""
         next_side = Side.black if side is Side.white else Side.white
         move_notation = f"{engine_move.start.name}{engine_move.end.name}{promotion}"
         if engine.is_checkmate(game.board, next_side):
@@ -146,32 +147,41 @@ def process_move(game_id: str, request: MoveRequest, background_tasks: Backgroun
     game = get_game(game_id)
     with game.state_lock:
         if game.terminal_result is not None:
-            raise HTTPException(status_code=409, detail="The game is already over")
+            raise HTTPException(
+                status_code=409, detail="The game is already over")
         if game.side_to_move is not game.player_side:
-            raise HTTPException(status_code=409, detail="It is not the player's turn")
+            raise HTTPException(
+                status_code=409, detail="It is not the player's turn")
         try:
             move = Move.from_string(request.move)
         except (KeyError, ValueError):
-            raise HTTPException(status_code=422, detail="Move must be valid UCI notation") from None
+            raise HTTPException(
+                status_code=422, detail="Move must be valid UCI notation") from None
 
         piece = game.board[move.start]
         if piece is None:
-            raise HTTPException(status_code=409, detail="No piece on the starting square")
+            raise HTTPException(
+                status_code=409, detail="No piece on the starting square")
         if piece.side is not game.side_to_move:
-            raise HTTPException(status_code=409, detail="It is not that piece's turn")
+            raise HTTPException(
+                status_code=409, detail="It is not that piece's turn")
         if move.start == move.end:
-            raise HTTPException(status_code=422, detail="Start and destination must differ")
+            raise HTTPException(
+                status_code=422, detail="Start and destination must differ")
 
         destination_piece = game.board[move.end]
         if destination_piece is not None and destination_piece.side is piece.side:
-            raise HTTPException(status_code=409, detail="Destination contains your own piece")
+            raise HTTPException(
+                status_code=409, detail="Destination contains your own piece")
 
         final_rank = 7 if piece.side is Side.white else 0
         reaches_promotion_rank = piece.piece is PieceType.P and move.end.value[1] == final_rank
         if reaches_promotion_rank != (move.promotion is not None):
-            raise HTTPException(status_code=422, detail="A pawn reaching the final rank must specify a promotion")
+            raise HTTPException(
+                status_code=422, detail="A pawn reaching the final rank must specify a promotion")
         if move.promotion is not None and piece.piece is not PieceType.P:
-            raise HTTPException(status_code=422, detail="Only a pawn can be promoted")
+            raise HTTPException(
+                status_code=422, detail="Only a pawn can be promoted")
         if not engine.is_move_valid(game.board, move, piece.side):
             raise HTTPException(status_code=409, detail="Illegal move")
 
@@ -192,6 +202,13 @@ def frontend() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "index.html")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    """Serve the pawn SVG for clients that request the conventional favicon path."""
+    return FileResponse(FRONTEND_DIR / "images" / "pawn.svg", media_type="image/svg+xml")
+
+
 app.mount("/css", StaticFiles(directory=FRONTEND_DIR / "css"), name="css")
-app.mount("/javascript", StaticFiles(directory=FRONTEND_DIR / "javascript"), name="javascript")
+app.mount("/javascript", StaticFiles(directory=FRONTEND_DIR /
+          "javascript"), name="javascript")
 app.mount("/images", StaticFiles(directory=FRONTEND_DIR / "images"), name="images")
