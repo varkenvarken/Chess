@@ -83,3 +83,13 @@ hotspot is the _apply() function
 - Total positions examined: 22016
 - Average positions per ply: 1100.80
 - Average depth reached per ply: 1.75
+
+## Benchmark 2026-11-26T08:46:10+00:00
+
+- Commit: `0b6e1db6c987e78ddf632a10b513008694b1c784`
+- Maximum depth: 10
+- Time limit per ply: 2 seconds
+- Completed plies: 20
+- Total positions examined: 55908
+- Average positions per ply: 2795.40
+- Average depth reached per ply: 3.60
