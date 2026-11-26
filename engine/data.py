@@ -266,4 +266,5 @@ class Game:
         self.move_history: list[str] = []
         self.last_machine_move_metrics: SearchMetrics | None = None
         self.engine_thinking = False
+        self.terminal_result: str | None = None
         self.state_lock = RLock()

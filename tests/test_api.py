@@ -135,6 +135,22 @@ def test_engine_checkmate_appends_the_winning_result(side, position, result):
 	main.play_engine_move(game, side)
 
 	assert game.move_history == [result]
+	assert game.terminal_result == result
+
+
+def test_engine_stalemate_appends_draw_result():
+	game = Game(Side.white)
+	game.board.board = {
+		Field.h8: Piece(Side.black, PieceType.K),
+		Field.f7: Piece(Side.white, PieceType.K),
+		Field.g6: Piece(Side.white, PieceType.Q),
+	}
+	game.side_to_move = Side.black
+
+	main.play_engine_move(game, Side.black)
+
+	assert game.move_history == ["1/2-1/2"]
+	assert game.terminal_result == "1/2-1/2"
 
 
 @pytest.mark.parametrize(

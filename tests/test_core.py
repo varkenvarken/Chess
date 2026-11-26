@@ -437,10 +437,33 @@ def test_legal_moves_include_castling_when_clear_and_safe():
 	assert Move.from_string("e1g1") in list(engine._legal_moves(position, Side.white))
 
 
-def test_pawn_promotion_move_is_queen():
+def test_pawn_promotion_move_generates_four_choices():
 	engine = ChessEngine()
 
-	assert engine._move(Field.a7, 0, 7, 7) == Move(Field.a7, Field.a8, PieceType.Q)
+	promotions = {move.promotion for move in engine._move(Field.a7, 0, 7, 7)}
+	assert promotions == {PieceType.Q, PieceType.R, PieceType.B, PieceType.k}
+
+
+def test_pawn_promotion_generates_all_piece_choices():
+	engine = ChessEngine(use_opening_book=False)
+	position = {
+		Field.a1: Piece(Side.white, PieceType.K),
+		Field.h8: Piece(Side.black, PieceType.K),
+		Field.a7: Piece(Side.white, PieceType.P),
+	}
+
+	promotions = {
+		move.promotion
+		for move in engine._search_legal_moves(engine._to_search_position(position), Side.white)
+		if move.start == Field.a7 and move.end == Field.a8
+	}
+	reference_promotions = {
+		move.promotion
+		for move in engine._legal_moves(position, Side.white)
+		if move.start == Field.a7 and move.end == Field.a8
+	}
+	assert promotions == {PieceType.Q, PieceType.R, PieceType.B, PieceType.k}
+	assert reference_promotions == promotions
 
 
 def test_inside_checks_board_boundaries():

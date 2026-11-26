@@ -39,6 +39,10 @@ function lastMachineMoveDestination(gameState) {
 }
 
 function checkmateMessage(gameState) {
+    if (gameState.terminal_result === '1/2-1/2') return 'Draw by stalemate.';
+    if (gameState.terminal_result === '1-0') return 'White wins by checkmate.';
+    if (gameState.terminal_result === '0-1') return 'Black wins by checkmate.';
+
     const lastMove = gameState.move_history[gameState.move_history.length - 1];
     if (lastMove?.endsWith('#')) {
         const defeatedSide = gameState.side_to_move === 'WHITE' ? 'White' : 'Black';
@@ -47,6 +51,7 @@ function checkmateMessage(gameState) {
     const result = lastMove;
     if (result === '1-0') return 'White wins by checkmate.';
     if (result === '0-1') return 'Black wins by checkmate.';
+    if (result === '1/2-1/2') return 'Draw by stalemate.';
     return null;
 }
 

@@ -154,6 +154,7 @@ class ChessEngine:
 		PieceType.Q: 9,
 		PieceType.K: KING_VALUE,
 	}
+	PROMOTION_TYPES = (PieceType.Q, PieceType.R, PieceType.B, PieceType.k)
 	_KNIGHT_STEPS = ((1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2))
 	_KING_STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 	_ROOK_DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
@@ -209,6 +210,15 @@ class ChessEngine:
 		):
 			return False
 		return self._is_in_check(position, side) and next(self._legal_moves(position, side), None) is None
+
+	def is_stalemate(self, board: ChessBoard, side: Side) -> bool:
+		"""Check whether the side has no legal move while its king is safe."""
+		position = board.board
+		if not any(
+			piece.side is side and piece.piece is PieceType.K for piece in position.values()
+		):
+			return False
+		return not self._is_in_check(position, side) and next(self._legal_moves(position, side), None) is None
 
 	def choose_move(
 		self,
@@ -415,13 +425,14 @@ class ChessEngine:
 		return y * 8 + x
 
 	@classmethod
-	def _search_move(cls, start: int, x: int, y: int, final_rank: int) -> Move:
-		"""Create a compact move, including queen promotion on the final rank."""
-		return Move(
-			cls._FIELDS_BY_SQUARE[start],
-			Field((x, y)),
-			PieceType.Q if y == final_rank else None,
-		)
+	def _search_move(cls, start: int, x: int, y: int, final_rank: int) -> Iterator[Move]:
+		"""Create compact moves, including every piece on the final rank."""
+		end = cls._FIELDS_BY_SQUARE[y * 8 + x]
+		if y == final_rank:
+			for promotion in cls.PROMOTION_TYPES:
+				yield Move(cls._FIELDS_BY_SQUARE[start], end, promotion)
+		else:
+			yield Move(cls._FIELDS_BY_SQUARE[start], end)
 
 	def _search_legal_moves(self, position: _SearchPosition, side: Side) -> Iterator[Move]:
 		"""Yield compact pseudo-legal moves that leave the moving side's king safe."""
@@ -457,7 +468,7 @@ class ChessEngine:
 				final_rank = 7 if side is Side.white else 0
 				forward_y = y + direction
 				if 0 <= forward_y < 8 and position.cells[forward_y * 8 + x] == 0:
-					yield self._search_move(start, x, forward_y, final_rank)
+					yield from self._search_move(start, x, forward_y, final_rank)
 					double_y = y + 2 * direction
 					if y == start_rank and not piece_code & self._MOVED_MASK and position.cells[double_y * 8 + x] == 0:
 						yield Move(self._FIELDS_BY_SQUARE[start], Field((x, double_y)))
@@ -467,7 +478,7 @@ class ChessEngine:
 					target_square = forward_y * 8 + target_x
 					target = position.cells[target_square]
 					if target and self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K:
-						yield self._search_move(start, target_x, forward_y, final_rank)
+						yield from self._search_move(start, target_x, forward_y, final_rank)
 					elif y == (4 if side is Side.white else 3):
 						victim = position.cells[y * 8 + target_x]
 						if (
@@ -1038,7 +1049,7 @@ class ChessEngine:
 				final_rank = 7 if side is Side.white else 0
 				forward_y = y + direction
 				if self._inside(x, forward_y) and Field((x, forward_y)) not in position:
-					yield self._move(start, x, forward_y, final_rank)
+					yield from self._move(start, x, forward_y, final_rank)
 					double_y = y + 2 * direction
 					if y == start_rank and not piece.moved and Field((x, double_y)) not in position:
 						yield Move(start, Field((x, double_y)))
@@ -1047,7 +1058,7 @@ class ChessEngine:
 						continue
 					target = position.get(Field((target_x, forward_y)))
 					if target is not None and target.side is not side and target.piece is not PieceType.K:
-						yield self._move(start, target_x, forward_y, final_rank)
+						yield from self._move(start, target_x, forward_y, final_rank)
 					elif y == (4 if side is Side.white else 3):
 						victim = position.get(Field((target_x, y)))
 						if (
@@ -1193,10 +1204,14 @@ class ChessEngine:
 					break
 		return False
 
-	def _move(self, start: Field, x: int, y: int, final_rank: int) -> Move:
-		"""Create a public reference move, including queen promotion on the final rank."""
-		promotion = PieceType.Q if y == final_rank else None
-		return Move(start, Field((x, y)), promotion)
+	def _move(self, start: Field, x: int, y: int, final_rank: int) -> Iterator[Move]:
+		"""Create public reference moves, including every promotion type."""
+		end = Field((x, y))
+		if y == final_rank:
+			for promotion in self.PROMOTION_TYPES:
+				yield Move(start, end, promotion)
+		else:
+			yield Move(start, end)
 
 	def _inside(self, x: int, y: int) -> bool:
 		"""Check whether coordinates identify an on-board square."""

@@ -53,6 +53,7 @@ def game_state(game_id: str, game: Game) -> dict:
             "side_to_move": game.side_to_move.value,
             "move_history": game.move_history.copy(),
             "engine_thinking": game.engine_thinking,
+            "terminal_result": game.terminal_result,
             "max_depth": game.max_depth,
             "time_limit": game.time_limit,
             "last_machine_move_metrics": (
@@ -75,7 +76,11 @@ def play_engine_move(game: Game, side: Side) -> None:
     if engine_move is None:
         with game.state_lock:
             if engine.is_checkmate(game.board, side):
-                game.move_history.append("0-1" if side is Side.white else "1-0")
+                game.terminal_result = "0-1" if side is Side.white else "1-0"
+                game.move_history.append(game.terminal_result)
+            elif engine.is_stalemate(game.board, side):
+                game.terminal_result = "1/2-1/2"
+                game.move_history.append(game.terminal_result)
         return
     with game.state_lock:
         game.last_machine_move_metrics = engine.last_metrics
@@ -85,6 +90,9 @@ def play_engine_move(game: Game, side: Side) -> None:
         move_notation = f"{engine_move.start.name}{engine_move.end.name}{promotion}"
         if engine.is_checkmate(game.board, next_side):
             move_notation += "#"
+            game.terminal_result = "1-0" if next_side is Side.black else "0-1"
+        elif engine.is_stalemate(game.board, next_side):
+            game.terminal_result = "1/2-1/2"
         game.move_history.append(move_notation)
         game.side_to_move = next_side
 
@@ -133,6 +141,8 @@ def process_move(game_id: str, request: MoveRequest, background_tasks: Backgroun
     """Validate and apply a player's move, then schedule the engine response."""
     game = get_game(game_id)
     with game.state_lock:
+        if game.terminal_result is not None:
+            raise HTTPException(status_code=409, detail="The game is already over")
         if game.side_to_move is not game.player_side:
             raise HTTPException(status_code=409, detail="It is not the player's turn")
         try:
