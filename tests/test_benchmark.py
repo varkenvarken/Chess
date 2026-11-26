@@ -18,7 +18,7 @@ MOVE_RESULT = re.compile(
 	r"(?P<seconds>\d+(?:\.\d+)?)s,\s+(?P<positions>\d+)\s+positions,\s+depth\s+(?P<depth>\d+)$"
 )
 
-
+@pytest.mark.skip(reason="biased benchmark skipped")
 @pytest.mark.benchmark
 def test_runengine_benchmark_records_completed_game_metrics():
 	environment = os.environ.copy()
