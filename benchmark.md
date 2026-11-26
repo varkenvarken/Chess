@@ -20,7 +20,6 @@ hotspot is the _apply() function
 - Maximum depth: 10
 - Time limit per ply: 2 seconds
 - Completed plies: 20
-<<<<<<< HEAD
 - Total positions examined: 33239
 - Average positions per ply: 1661.95
 - Average depth reached per ply: 2.05
@@ -54,11 +53,6 @@ hotspot is the _apply() function
 - Total positions examined: 40977
 - Average positions per ply: 2048.85
 - Average depth reached per ply: 2.10
-=======
-- Total positions examined: 115678
-- Average positions per ply: 5783.90
-- Average depth reached per ply: 4.05
->>>>>>> f41bfbe (option to disable opening book)
 
 ## Benchmark 2026-11-26T08:39:17+00:00
 
@@ -69,3 +63,23 @@ hotspot is the _apply() function
 - Total positions examined: 79634
 - Average positions per ply: 3981.70
 - Average depth reached per ply: 3.85
+
+## Benchmark 2026-11-25T19:36:15+00:00
+
+- Commit: `2bc0d2c9fc3777feeafa827d6ac6dde8ec1ddf4b`
+- Maximum depth: 10
+- Time limit per ply: 2 seconds
+- Completed plies: 20
+- Total positions examined: 39592
+- Average positions per ply: 1979.60
+- Average depth reached per ply: 2.10
+
+## Benchmark 2026-11-25T19:46:17+00:00
+
+- Commit: `5edc898277f66edf1fa0d868894ad80b8e2ffcb4`
+- Maximum depth: 10
+- Time limit per ply: 2 seconds
+- Completed plies: 20
+- Total positions examined: 22016
+- Average positions per ply: 1100.80
+- Average depth reached per ply: 1.75
