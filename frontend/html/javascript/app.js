@@ -126,7 +126,7 @@ function render() {
                     ? 'Select c1 or g1 to attempt castling when legal'
                     : `${sideName} to move · drag a piece or select two squares`;
     document.querySelector('#board-hint').textContent = hint;
-    document.querySelector('#game-id').textContent = game.id;
+    document.querySelector('#game-slug').textContent = game.slug;
     const playedMoves = game.move_history.filter((move) => move !== '1-0' && move !== '0-1');
     document.querySelector('#status-copy').textContent = resultMessage
         || `${playedMoves.length ? `${playedMoves.length} half-move${playedMoves.length === 1 ? '' : 's'} played.` : 'A new board, ready for the first move.'}`;

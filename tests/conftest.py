@@ -15,8 +15,10 @@ def started_board() -> ChessBoard:
 @pytest.fixture
 def api_client():
 	main.games.clear()
+	main.game_slugs.clear()
 	try:
 		with TestClient(main.app) as client:
 			yield client
 	finally:
 		main.games.clear()
+		main.game_slugs.clear()

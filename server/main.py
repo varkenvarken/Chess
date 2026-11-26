@@ -1,6 +1,7 @@
 from pathlib import Path
 from uuid import uuid4
 
+from coolname import generate_slug
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,6 +16,7 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend" / "html"
 
 app = FastAPI(title="Chess")
 games: dict[str, Game] = {}
+game_slugs: dict[str, str] = {}
 engine = ChessEngine(
     max_depth=DEFAULT_MAX_DEPTH,
     time_limit=DEFAULT_TIME_LIMIT,
@@ -40,6 +42,7 @@ def game_state(game_id: str, game: Game) -> dict:
     with game.state_lock:
         return {
             "id": game_id,
+            "slug": game_slugs[game_id],
             "player_side": game.player_side.value,
             "board": {
                 field.name: {
@@ -118,6 +121,7 @@ def get_game(game_id: str) -> Game:
 def new_game(request: NewGameRequest | None = None) -> dict:
     """Create a game with the requested settings and return its state."""
     game_id = str(uuid4())
+    game_slugs[game_id] = generate_slug(2)
     settings = request or NewGameRequest()
     game = Game(
         settings.side,

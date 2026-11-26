@@ -1,6 +1,11 @@
 {
 	"name": "Python Development",
 	"image": "mcr.microsoft.com/devcontainers/python:3.15",
+	"features": {
+		"ghcr.io/devcontainers/features/node:1": {
+			"version": "lts"
+		}
+	},
 	"workspaceFolder": "/workspace",
 	"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
 	"remoteUser": "vscode",

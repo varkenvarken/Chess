@@ -1,3 +1,4 @@
 fastapi
 uvicorn
+coolname
 line_profiler[all]

@@ -12,6 +12,7 @@ def test_create_and_fetch_game(api_client):
 	assert created.status_code == 201
 	state = created.json()
 	assert state["id"]
+	assert len(state["slug"].split("-")) == 2
 	assert state["player_side"] == Side.white.value
 	assert state["side_to_move"] == Side.white.value
 	assert len(state["board"]) == 32
