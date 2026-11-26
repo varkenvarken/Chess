@@ -10,6 +10,10 @@ let selectedSquare = null;
 let busy = false;
 let pollTimer = null;
 let renderedMoveHistory = [];
+let clockGameId = null;
+let clockSide = null;
+let clockStartedAt = 0;
+let clockElapsed = { WHITE: 0, BLACK: 0 };
 
 const boardElement = document.querySelector('#board');
 const errorElement = document.querySelector('#error-message');
@@ -27,6 +31,66 @@ async function request(path, options = {}) {
     if (!response.ok) throw new Error(body.detail || 'The request could not be completed.');
     return body;
 }
+
+function settleActiveClock(now = Date.now()) {
+    if (!clockSide) return;
+    clockElapsed[clockSide] += Math.max(0, now - clockStartedAt);
+    clockStartedAt = now;
+}
+
+function formatClock(milliseconds) {
+    const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    const parts = hours > 0
+        ? [hours, minutes, seconds]
+        : [minutes, seconds];
+    return parts.map((part, index) => index === 0 && hours === 0
+        ? String(part).padStart(2, '0')
+        : String(part).padStart(2, '0')).join(':');
+}
+
+function renderGameClock(now = Date.now()) {
+    if (clockSide) {
+        const elapsed = clockElapsed[clockSide] + Math.max(0, now - clockStartedAt);
+        document.querySelector(`#${clockSide.toLowerCase()}-clock`).textContent = formatClock(elapsed);
+    }
+
+    const whiteElapsed = clockElapsed.WHITE + (clockSide === 'WHITE'
+        ? Math.max(0, now - clockStartedAt)
+        : 0);
+    const blackElapsed = clockElapsed.BLACK + (clockSide === 'BLACK'
+        ? Math.max(0, now - clockStartedAt)
+        : 0);
+
+    document.querySelector('#white-clock').textContent = formatClock(whiteElapsed);
+    document.querySelector('#black-clock').textContent = formatClock(blackElapsed);
+    document.querySelector('#clock-white').classList.toggle('active', clockSide === 'WHITE');
+    document.querySelector('#clock-black').classList.toggle('active', clockSide === 'BLACK');
+}
+
+function syncGameClock() {
+    if (!game) return;
+    const now = Date.now();
+
+    if (clockGameId !== game.id) {
+        clockGameId = game.id;
+        clockElapsed = { WHITE: 0, BLACK: 0 };
+        clockSide = null;
+    }
+
+    const nextClockSide = game.terminal_result ? null : game.side_to_move;
+    if (nextClockSide !== clockSide) {
+        settleActiveClock(now);
+        clockSide = nextClockSide;
+        clockStartedAt = now;
+    }
+
+    renderGameClock(now);
+}
+
+setInterval(() => renderGameClock(), 1000);
 
 function lastMachineMoveDestination(gameState) {
     const machineMoveParity = gameState.player_side === 'WHITE' ? 1 : 0;
@@ -57,6 +121,7 @@ function checkmateMessage(gameState) {
 
 function render() {
     if (!game) return;
+    syncGameClock();
     boardElement.replaceChildren();
     const resultMessage = checkmateMessage(game);
     const lastMachineSquare = lastMachineMoveDestination(game);

@@ -161,6 +161,39 @@ h1 {
     font: 500 30px/1.15 'Playfair Display', Georgia, serif;
 }
 
+.game-clock {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(86px, 1fr));
+    gap: 8px;
+}
+
+.clock-side {
+    min-width: 86px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--muted);
+    background: rgba(255, 255, 255, .38);
+}
+
+.clock-side span {
+    display: block;
+    margin-bottom: 3px;
+    font: 500 9px 'DM Mono', monospace;
+    text-transform: uppercase;
+}
+
+.clock-side strong {
+    display: block;
+    color: var(--green-dark);
+    font: 600 18px 'DM Mono', monospace;
+}
+
+.clock-side.active {
+    border-color: #8dba81;
+    background: rgba(141, 186, 129, .12);
+}
+
 .turn-marker {
     display: inline-flex;
     align-items: center;

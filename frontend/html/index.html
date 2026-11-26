@@ -31,9 +31,15 @@
         <section class="game-layout" aria-label="Chess game">
             <div class="board-column">
                 <div class="board-heading">
-                    <div>
-                        <p class="eyebrow">A quiet match</p>
-                        <h1>Chess, in progress.</h1>
+                    <div class="game-clock" aria-label="Time consumed by each player">
+                        <div class="clock-side" id="clock-white">
+                            <span>White</span>
+                            <strong id="white-clock">00:00</strong>
+                        </div>
+                        <div class="clock-side" id="clock-black">
+                            <span>Black</span>
+                            <strong id="black-clock">00:00</strong>
+                        </div>
                     </div>
                     <span class="turn-marker" id="turn-marker" aria-live="polite">Starting…</span>
                 </div>
