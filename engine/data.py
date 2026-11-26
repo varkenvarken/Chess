@@ -8,6 +8,8 @@ from typing import Tuple
 
 
 class PieceType(str, Enum):
+    """Identify a chess piece type."""
+
     P = "P"
     R = "R"
     B = "B"
@@ -16,11 +18,15 @@ class PieceType(str, Enum):
     Q = "Q"
 
 class Side(str, Enum):
+    """Identify either side in a chess game."""
+
     white = "WHITE"
     black = "BLACK"
 
-class Field(Tuple[int,int], Enum):
-    a1 = 0,0
+class Field(Tuple[int, int], Enum):
+    """Identify a board square and its file and rank coordinates."""
+
+    a1 = 0, 0
     a2 = 0,1
     a3 = 0,2
     a4 = 0,3
@@ -87,6 +93,8 @@ class Field(Tuple[int,int], Enum):
 
 @dataclass(slots=True)
 class Piece:
+    """Describe a chess piece and its state on the board."""
+
     side:Side
     piece:PieceType
     moved: bool = False
@@ -129,13 +137,15 @@ startpositions:dict[Field, Piece] = {
 
 @dataclass
 class Move:
+    """Describe a move from one board field to another."""
+
     start: Field
     end: Field
     promotion: PieceType | None = None
 
     @classmethod
-    def is_well_formed(cls, move:str) -> bool:
-        """Return True if and only if the move corresponds to a valid move according to Unviversal Chess Interface (UCI)"""
+    def is_well_formed(cls, move: str) -> bool:
+        """Check whether text follows the supported Universal Chess Interface notation."""
         chars = len(move)
         if chars > 5:
             raise ValueError(f"Move string too long {move}")
@@ -155,7 +165,8 @@ class Move:
         return True
 
     @classmethod
-    def from_string(cls, move:str) -> Move:
+    def from_string(cls, move: str) -> Move:
+        """Create a move from Universal Chess Interface notation."""
         if Move.is_well_formed(move):
             promotion_types = {"r": PieceType.R, "k": PieceType.k, "b": PieceType.B, "q": PieceType.Q}
             promotion = promotion_types[move[4].lower()] if len(move) == 5 else None
@@ -165,29 +176,39 @@ class Move:
 
 @dataclass
 class SearchMetrics:
+    """Summarize the search performed for the latest engine move."""
+
     time_seconds: float = 0.0
     positions_evaluated: int = 0
     max_depth: int = 0
         
 class ChessBoard:
+    """Store the pieces occupying chessboard fields and apply basic board moves."""
+
     def __init__(self) -> None:
+        """Initialize an empty board."""
         self.board:dict[Field,Piece] = {}
 
-    def start(self):
+    def start(self) -> None:
+        """Reset the board to the standard starting position."""
         self.board.clear()
         for field,piece in startpositions.items():
             self.board[field] = copy(piece)
 
-    def __setitem__(self, field:Field, piece:Piece):
+    def __setitem__(self, field: Field, piece: Piece) -> None:
+        """Place a piece on a board field."""
         self.board[field] = piece
 
-    def __getitem__(self, field:Field):
+    def __getitem__(self, field: Field) -> Piece | None:
+        """Return the piece on a board field, if one occupies it."""
         return self.board.get(field)
 
-    def is_legal(self, move:Move) -> bool:
+    def is_legal(self, move: Move) -> bool:
+        """Report the placeholder legal-move result for the board API."""
         return True
 
-    def apply(self, move:Move):
+    def apply(self, move: Move) -> None:
+        """Apply a move and update piece state, captures, and castling."""
         piece = self.board.pop(move.start)
         is_castling = piece.piece is PieceType.K and abs(move.end.value[0] - move.start.value[0]) == 2
         is_pawn_double_step = (
@@ -227,12 +248,15 @@ class ChessBoard:
 
     
 class Game:
+    """Track game settings, board state, move history, and engine status."""
+
     def __init__(
         self,
         player_side: Side = Side.white,
         max_depth: int = 3,
         time_limit: float = 1.0,
     ) -> None:
+        """Initialize a game with the requested side and search settings."""
         self.board = ChessBoard()
         self.board.start()
         self.player_side = player_side

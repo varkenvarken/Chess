@@ -12,11 +12,15 @@ from engine.data import ChessBoard, Field, Move, Piece, PieceType, SearchMetrics
 from line_profiler import profile
 
 class _SearchTimeout(Exception):
+	"""Signal that the configured search deadline has been reached."""
+
 	pass
 
 
 @dataclass(slots=True)
 class _MoveUndo:
+	"""Capture public-board state needed to reverse one reference move."""
+
 	position: dict[Field, Piece]
 	piece: Piece
 	piece_state: tuple[PieceType, bool, bool]
@@ -27,6 +31,8 @@ class _MoveUndo:
 
 @dataclass(slots=True)
 class _SearchPosition:
+	"""Store the compact board state used by the search implementation."""
+
 	cells: list[int]
 	piece_squares: list[int]
 	square_indices: list[int]
@@ -36,6 +42,7 @@ class _SearchPosition:
 	special_epochs: list[int]
 
 	def iter_squares(self) -> Iterator[int]:
+		"""Yield occupied squares while preserving board move-generation order."""
 		# Tombstones preserve dictionary order without shifting later entries on capture.
 		for square in self.piece_squares:
 			if square >= 0:
@@ -44,6 +51,8 @@ class _SearchPosition:
 
 @dataclass(slots=True)
 class _SearchUndo:
+	"""Capture compact-board state needed to reverse one search move."""
+
 	start: int
 	end: int
 	start_index: int
@@ -69,6 +78,7 @@ class _SearchUndo:
 
 
 def _build_step_table(steps: tuple[tuple[int, int], ...]) -> tuple[tuple[int, ...], ...]:
+	"""Build valid knight- or king-style targets for every board square."""
 	table: list[tuple[int, ...]] = []
 	for square in range(64):
 		x, y = square % 8, square // 8
@@ -82,6 +92,7 @@ def _build_step_table(steps: tuple[tuple[int, int], ...]) -> tuple[tuple[int, ..
 
 
 def _build_ray_table(directions: tuple[tuple[int, int], ...]) -> tuple[tuple[tuple[int, ...], ...], ...]:
+	"""Build sliding-piece rays for every square and direction."""
 	table: list[tuple[tuple[int, ...], ...]] = []
 	for square in range(64):
 		x, y = square % 8, square // 8
@@ -99,6 +110,7 @@ def _build_ray_table(directions: tuple[tuple[int, int], ...]) -> tuple[tuple[tup
 
 
 def _build_pawn_origin_table() -> tuple[tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...]]:
+	"""Build pawn attack origins for both sides on every board square."""
 	white_table: list[tuple[int, ...]] = []
 	black_table: list[tuple[int, ...]] = []
 	for square in range(64):
@@ -167,6 +179,7 @@ class ChessEngine:
 		*,
 		use_opening_book: bool = True,
 	) -> None:
+		"""Initialize search limits and opening-book behavior."""
 		if max_depth < 1:
 			raise ValueError("max_depth must be at least 1")
 		if time_limit <= 0:
@@ -189,6 +202,7 @@ class ChessEngine:
 		)
 
 	def is_checkmate(self, board: ChessBoard, side: Side) -> bool:
+		"""Check whether the side has no legal move while its king is attacked."""
 		position = board.board
 		if not any(
 			piece.side is side and piece.piece is PieceType.K for piece in position.values()
@@ -276,6 +290,7 @@ class ChessEngine:
 			self._call_state.metrics = metrics
 
 	def _load_opening_book(self) -> dict[tuple[object, ...], list[Move]]:
+		"""Load and validate the opening-book moves from the bundled text file."""
 		opening_book: dict[tuple[object, ...], list[Move]] = {}
 		book_path = Path(__file__).with_name("opening_book.txt")
 		with book_path.open(encoding="utf-8") as book_file:
@@ -312,6 +327,7 @@ class ChessEngine:
 
 	@staticmethod
 	def _position_key(position: dict[Field, Piece], side: Side) -> tuple[object, ...]:
+		"""Create the dictionary-position key used to look up opening-book moves."""
 		pieces = tuple(
 			sorted(
 				(
@@ -328,6 +344,7 @@ class ChessEngine:
 
 	@classmethod
 	def _to_search_position(cls, position: dict[Field, Piece]) -> _SearchPosition:
+		"""Convert a public board dictionary into compact search state."""
 		cells = [0] * 64
 		piece_squares: list[int] = []
 		square_indices = [-1] * 64
@@ -362,6 +379,7 @@ class ChessEngine:
 
 	@classmethod
 	def _from_search_position(cls, position: _SearchPosition) -> dict[Field, Piece]:
+		"""Convert compact search state back into public board pieces."""
 		board: dict[Field, Piece] = {}
 		for square in position.iter_squares():
 			code = position.cells[square]
@@ -377,23 +395,28 @@ class ChessEngine:
 
 	@staticmethod
 	def _search_is_special(position: _SearchPosition, square: int) -> bool:
+		"""Check whether a square carries the current special-move marker."""
 		return position.special_epochs[square] == position.special_epoch
 
 	@classmethod
 	def _search_piece_side(cls, code: int) -> Side:
+		"""Return the side encoded in a compact piece value."""
 		return Side.black if code & cls._BLACK_MASK else Side.white
 
 	@classmethod
 	def _search_piece_type(cls, code: int) -> PieceType:
+		"""Return the piece type encoded in a compact piece value."""
 		return cls._CODE_PIECES[code & cls._PIECE_MASK]
 
 	@staticmethod
 	def _search_square(field: Field) -> int:
+		"""Convert a public board field to its compact square index."""
 		x, y = field.value
 		return y * 8 + x
 
 	@classmethod
 	def _search_move(cls, start: int, x: int, y: int, final_rank: int) -> Move:
+		"""Create a compact move, including queen promotion on the final rank."""
 		return Move(
 			cls._FIELDS_BY_SQUARE[start],
 			Field((x, y)),
@@ -401,6 +424,7 @@ class ChessEngine:
 		)
 
 	def _search_legal_moves(self, position: _SearchPosition, side: Side) -> Iterator[Move]:
+		"""Yield compact pseudo-legal moves that leave the moving side's king safe."""
 		king_index = 0 if side is Side.white else 1
 		king_square = position.king_squares[king_index]
 		if king_square < 0:
@@ -419,6 +443,7 @@ class ChessEngine:
 				yield move
 
 	def _search_pseudo_legal_moves(self, position: _SearchPosition, side: Side) -> Iterator[Move]:
+		"""Yield movement candidates from a compact position without king-safety filtering."""
 		for start in position.iter_squares():
 			piece_code = position.cells[start]
 			if not piece_code or self._search_piece_side(piece_code) is not side:
@@ -498,6 +523,7 @@ class ChessEngine:
 		king_start: int,
 		king_code: int,
 	) -> Iterator[Move]:
+		"""Yield castling moves whose king and transit squares are safe."""
 		home_rank = 0 if side is Side.white else 7
 		if king_code & self._MOVED_MASK or king_start != home_rank * 8 + 4:
 			return
@@ -544,6 +570,7 @@ class ChessEngine:
 		x: int,
 		y: int,
 	) -> Iterator[Move]:
+		"""Yield a one-square compact move when its destination is legal."""
 		if not 0 <= x < 8 or not 0 <= y < 8:
 			return
 		target_square = y * 8 + x
@@ -557,6 +584,7 @@ class ChessEngine:
 		square: int,
 		by_side: Side,
 	) -> bool:
+		"""Check whether a compact square is attacked by the specified side."""
 		pawn_origins = _PAWN_ATTACK_ORIGINS[0 if by_side is Side.white else 1][square]
 		for origin in pawn_origins:
 			code = position.cells[origin]
@@ -591,6 +619,7 @@ class ChessEngine:
 		return False
 
 	def _search_is_in_check(self, position: _SearchPosition, side: Side) -> bool:
+		"""Check whether the specified side's king is attacked in compact state."""
 		king_square = position.king_squares[0 if side is Side.white else 1]
 		if king_square < 0:
 			return True
@@ -598,6 +627,7 @@ class ChessEngine:
 		return self._search_is_square_attacked(position, king_square, attacking_side)
 
 	def _search_evaluate(self, position: _SearchPosition) -> int:
+		"""Score compact board material and missing-kings terminal states."""
 		if position.king_squares[1] < 0:
 			return -self.MATE_SCORE
 		if position.king_squares[0] < 0:
@@ -611,6 +641,7 @@ class ChessEngine:
 		return score
 
 	def _search_make_move(self, position: _SearchPosition, move: Move) -> _SearchUndo:
+		"""Apply a move to compact state and retain enough state to reverse it."""
 		start = self._search_square(move.start)
 		end = self._search_square(move.end)
 		piece_code = position.cells[start]
@@ -701,16 +732,19 @@ class ChessEngine:
 
 	@staticmethod
 	def _search_remove_square(position: _SearchPosition, square: int) -> None:
+		"""Remove an occupied square from the compact piece-square list."""
 		position.piece_squares[position.square_indices[square]] = -1
 		position.square_indices[square] = -1
 
 	@staticmethod
 	def _search_append_square(position: _SearchPosition, square: int) -> None:
+		"""Append an occupied square to the compact piece-square list."""
 		position.square_indices[square] = len(position.piece_squares)
 		position.piece_squares.append(square)
 
 	@staticmethod
 	def _search_unmake_move(position: _SearchPosition, undo: _SearchUndo) -> None:
+		"""Restore compact board state saved for a previously applied move."""
 		position.cells[undo.start] = undo.start_code
 		position.cells[undo.end] = undo.end_code
 		position.square_indices[undo.start] = undo.start_index
@@ -752,6 +786,7 @@ class ChessEngine:
 		ply: int,
 		principal_variation: tuple[Move, ...],
 	) -> tuple[int, tuple[Move, ...]]:
+		"""Search a position recursively with alpha-beta pruning and principal variation tracking."""
 		self._check_time(deadline)
 		metrics.positions_evaluated += 1
 		metrics.max_depth = max(metrics.max_depth, ply)
@@ -820,6 +855,7 @@ class ChessEngine:
 		return int(score), best_pv
 
 	def _order_moves(self, moves: list[Move], preferred_move: Move | None) -> list[Move]:
+		"""Place a principal-variation move first when it is available."""
 		if preferred_move is None:
 			return moves
 		try:
@@ -830,6 +866,7 @@ class ChessEngine:
 		return moves
 
 	def _evaluate(self, position: dict[Field, Piece]) -> int:
+		"""Score material and missing kings in a public board dictionary."""
 		black_king_present = any(
 			piece.side is Side.black and piece.piece is PieceType.K for piece in position.values()
 		)
@@ -848,17 +885,20 @@ class ChessEngine:
 		return score
 
 	def _check_time(self, deadline: float) -> None:
+		"""Stop search when the monotonic deadline has been reached."""
 		if monotonic() >= deadline:
 			raise _SearchTimeout
 
 	@staticmethod
 	def _copy_position(position: dict[Field, Piece]) -> dict[Field, Piece]:
+		"""Copy public board pieces before reference-position move generation."""
 		return {
 			field: Piece(piece.side, piece.piece, moved=piece.moved, special=piece.special)
 			for field, piece in position.items()
 		}
 
 	def _make_move(self, position: dict[Field, Piece], move: Move) -> _MoveUndo:
+		"""Apply a move to a public dictionary and retain its undo state."""
 		piece = position[move.start]
 		piece_state = (piece.piece, piece.moved, piece.special)
 		is_castling = piece.piece is PieceType.K and abs(move.end.value[0] - move.start.value[0]) == 2
@@ -910,6 +950,7 @@ class ChessEngine:
 
 	@staticmethod
 	def _unmake_move(position: dict[Field, Piece], undo: _MoveUndo) -> None:
+		"""Restore public dictionary state saved for a reference move."""
 		position.clear()
 		position.update(undo.position)
 		undo.piece.piece, undo.piece.moved, undo.piece.special = undo.piece_state
@@ -920,6 +961,7 @@ class ChessEngine:
 
 	@profile
 	def _apply(self, position: dict[Field, Piece], move: Move) -> dict[Field, Piece]:
+		"""Return a copied public position after applying a move."""
 		next_position = {
 			field: Piece(piece.side, piece.piece, moved=piece.moved, special=False)
 			for field, piece in position.items()
@@ -958,6 +1000,7 @@ class ChessEngine:
 		*,
 		search_position: bool = False,
 	) -> Iterator[Move]:
+		"""Yield legal reference-position moves and optionally reuse caller-owned state."""
 		if not search_position:
 			position = self._copy_position(position)
 		king_square = next(
@@ -983,6 +1026,7 @@ class ChessEngine:
 				yield move
 
 	def _pseudo_legal_moves(self, position: dict[Field, Piece], side: Side) -> Iterator[Move]:
+		"""Yield movement candidates from a public dictionary without king-safety filtering."""
 		for start, piece in tuple(position.items()):
 			if piece.side is not side:
 				continue
@@ -1052,6 +1096,7 @@ class ChessEngine:
 		king_start: Field,
 		king: Piece,
 	) -> Iterator[Move]:
+		"""Yield castling moves that meet the reference implementation's rules."""
 		home_rank = 0 if side is Side.white else 7
 		if king.moved or king_start != Field((4, home_rank)):
 			return
@@ -1089,6 +1134,7 @@ class ChessEngine:
 		x: int,
 		y: int,
 	) -> Iterator[Move]:
+		"""Yield a legal knight or king destination in the reference implementation."""
 		if not self._inside(x, y):
 			return
 		target = position.get(Field((x, y)))
@@ -1096,6 +1142,7 @@ class ChessEngine:
 			yield Move(start, Field((x, y)))
 
 	def _is_in_check(self, position: dict[Field, Piece], side: Side) -> bool:
+		"""Check whether the specified side's king is attacked in public state."""
 		king_square = next(
 			(
 				field
@@ -1110,6 +1157,7 @@ class ChessEngine:
 		return self._is_square_attacked(position, king_square, attacking_side)
 
 	def _is_square_attacked(self, position: dict[Field, Piece], square: Field, by_side: Side) -> bool:
+		"""Check whether a public board square is attacked by the specified side."""
 		index = square.value[1] * 8 + square.value[0]
 
 		pawn_origins = _PAWN_ATTACK_ORIGINS[0 if by_side is Side.white else 1][index]
@@ -1146,8 +1194,10 @@ class ChessEngine:
 		return False
 
 	def _move(self, start: Field, x: int, y: int, final_rank: int) -> Move:
+		"""Create a public reference move, including queen promotion on the final rank."""
 		promotion = PieceType.Q if y == final_rank else None
 		return Move(start, Field((x, y)), promotion)
 
 	def _inside(self, x: int, y: int) -> bool:
+		"""Check whether coordinates identify an on-board square."""
 		return 0 <= x < 8 and 0 <= y < 8
