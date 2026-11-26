@@ -68,6 +68,67 @@ class _SearchUndo:
 	rook_end_special: int
 
 
+def _build_step_table(steps: tuple[tuple[int, int], ...]) -> tuple[tuple[int, ...], ...]:
+	table: list[tuple[int, ...]] = []
+	for square in range(64):
+		x, y = square % 8, square // 8
+		targets = []
+		for dx, dy in steps:
+			target_x, target_y = x + dx, y + dy
+			if 0 <= target_x < 8 and 0 <= target_y < 8:
+				targets.append(target_y * 8 + target_x)
+		table.append(tuple(targets))
+	return tuple(table)
+
+
+def _build_ray_table(directions: tuple[tuple[int, int], ...]) -> tuple[tuple[tuple[int, ...], ...], ...]:
+	table: list[tuple[tuple[int, ...], ...]] = []
+	for square in range(64):
+		x, y = square % 8, square // 8
+		square_rays = []
+		for dx, dy in directions:
+			ray = []
+			target_x, target_y = x + dx, y + dy
+			while 0 <= target_x < 8 and 0 <= target_y < 8:
+				ray.append(target_y * 8 + target_x)
+				target_x += dx
+				target_y += dy
+			square_rays.append(tuple(ray))
+		table.append(tuple(square_rays))
+	return tuple(table)
+
+
+def _build_pawn_origin_table() -> tuple[tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...]]:
+	white_table: list[tuple[int, ...]] = []
+	black_table: list[tuple[int, ...]] = []
+	for square in range(64):
+		x, y = square % 8, square // 8
+		white_origins = tuple(
+			(y - 1) * 8 + origin_x
+			for origin_x in (x - 1, x + 1)
+			if 0 <= origin_x < 8 and 0 <= y - 1 < 8
+		)
+		black_origins = tuple(
+			(y + 1) * 8 + origin_x
+			for origin_x in (x - 1, x + 1)
+			if 0 <= origin_x < 8 and 0 <= y + 1 < 8
+		)
+		white_table.append(white_origins)
+		black_table.append(black_origins)
+	return tuple(white_table), tuple(black_table)
+
+
+_KNIGHT_STEPS = ((1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2))
+_KING_STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+_ROOK_DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+_BISHOP_DIRECTIONS = ((1, 1), (1, -1), (-1, 1), (-1, -1))
+_KNIGHT_TARGETS_BY_SQUARE = _build_step_table(_KNIGHT_STEPS)
+_KING_TARGETS_BY_SQUARE = _build_step_table(_KING_STEPS)
+_ROOK_RAYS_BY_SQUARE = _build_ray_table(_ROOK_DIRECTIONS)
+_BISHOP_RAYS_BY_SQUARE = _build_ray_table(_BISHOP_DIRECTIONS)
+_PAWN_ATTACK_ORIGINS = _build_pawn_origin_table()
+
+
 class ChessEngine:
 	"""Material-only minimax engine with iterative deepening and alpha-beta pruning."""
 
@@ -395,34 +456,40 @@ class ChessEngine:
 				continue
 
 			if piece_type is PieceType.k:
-				for dx, dy in self._KNIGHT_STEPS:
-					yield from self._search_step_move(position, side, start, x + dx, y + dy)
+				for target_square in _KNIGHT_TARGETS_BY_SQUARE[start]:
+					target = position.cells[target_square]
+					if not target or (self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K):
+						yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
 				continue
 
 			if piece_type is PieceType.K:
-				for dx, dy in self._KING_STEPS:
-					yield from self._search_step_move(position, side, start, x + dx, y + dy)
+				for target_square in _KING_TARGETS_BY_SQUARE[start]:
+					target = position.cells[target_square]
+					if not target or (self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K):
+						yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
 				yield from self._search_castling_moves(position, side, start, piece_code)
 				continue
 
-			directions: tuple[tuple[int, int], ...] = ()
 			if piece_type in (PieceType.R, PieceType.Q):
-				directions += self._ROOK_DIRECTIONS
-			if piece_type in (PieceType.B, PieceType.Q):
-				directions += self._BISHOP_DIRECTIONS
-			for dx, dy in directions:
-				target_x, target_y = x + dx, y + dy
-				while 0 <= target_x < 8 and 0 <= target_y < 8:
-					target_square = target_y * 8 + target_x
-					target = position.cells[target_square]
-					if not target:
-						yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
-					else:
-						if self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K:
+				for ray in _ROOK_RAYS_BY_SQUARE[start]:
+					for target_square in ray:
+						target = position.cells[target_square]
+						if not target:
 							yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
-						break
-					target_x += dx
-					target_y += dy
+						else:
+							if self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K:
+								yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
+							break
+			if piece_type in (PieceType.B, PieceType.Q):
+				for ray in _BISHOP_RAYS_BY_SQUARE[start]:
+					for target_square in ray:
+						target = position.cells[target_square]
+						if not target:
+							yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
+						else:
+							if self._search_piece_side(target) is not side and self._search_piece_type(target) is not PieceType.K:
+								yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
+							break
 
 	def _search_castling_moves(
 		self,
@@ -490,44 +557,37 @@ class ChessEngine:
 		square: int,
 		by_side: Side,
 	) -> bool:
-		target_x, target_y = square % 8, square // 8
-		for start in position.iter_squares():
-			code = position.cells[start]
-			if not code or self._search_piece_side(code) is not by_side:
-				continue
-			x, y = start % 8, start // 8
-			dx, dy = target_x - x, target_y - y
-			piece_type = self._search_piece_type(code)
+		pawn_origins = _PAWN_ATTACK_ORIGINS[0 if by_side is Side.white else 1][square]
+		for origin in pawn_origins:
+			code = position.cells[origin]
+			if code and self._search_piece_side(code) is by_side and self._search_piece_type(code) is PieceType.P:
+				return True
 
-			if piece_type is PieceType.P:
-				pawn_direction = 1 if by_side is Side.white else -1
-				if abs(dx) == 1 and dy == pawn_direction:
-					return True
-			elif piece_type is PieceType.k:
-				if (dx, dy) in self._KNIGHT_STEPS:
-					return True
-			elif piece_type is PieceType.K:
-				if max(abs(dx), abs(dy)) == 1:
-					return True
-			elif piece_type in (PieceType.R, PieceType.B, PieceType.Q):
-				is_straight = dx == 0 or dy == 0
-				is_diagonal = abs(dx) == abs(dy)
-				if piece_type is PieceType.R and not is_straight:
-					continue
-				if piece_type is PieceType.B and not is_diagonal:
-					continue
-				if piece_type is PieceType.Q and not (is_straight or is_diagonal):
-					continue
-				step_x = (dx > 0) - (dx < 0)
-				step_y = (dy > 0) - (dy < 0)
-				path_x, path_y = x + step_x, y + step_y
-				while (path_x, path_y) != (target_x, target_y):
-					if position.cells[path_y * 8 + path_x]:
-						break
-					path_x += step_x
-					path_y += step_y
-				else:
-					return True
+		for origin in _KNIGHT_TARGETS_BY_SQUARE[square]:
+			code = position.cells[origin]
+			if code and self._search_piece_side(code) is by_side and self._search_piece_type(code) is PieceType.k:
+				return True
+
+		for origin in _KING_TARGETS_BY_SQUARE[square]:
+			code = position.cells[origin]
+			if code and self._search_piece_side(code) is by_side and self._search_piece_type(code) is PieceType.K:
+				return True
+
+		for ray in _ROOK_RAYS_BY_SQUARE[square]:
+			for origin in ray:
+				code = position.cells[origin]
+				if code:
+					if self._search_piece_side(code) is by_side and self._search_piece_type(code) in (PieceType.R, PieceType.Q):
+						return True
+					break
+
+		for ray in _BISHOP_RAYS_BY_SQUARE[square]:
+			for origin in ray:
+				code = position.cells[origin]
+				if code:
+					if self._search_piece_side(code) is by_side and self._search_piece_type(code) in (PieceType.B, PieceType.Q):
+						return True
+					break
 		return False
 
 	def _search_is_in_check(self, position: _SearchPosition, side: Side) -> bool:
@@ -1050,42 +1110,39 @@ class ChessEngine:
 		return self._is_square_attacked(position, king_square, attacking_side)
 
 	def _is_square_attacked(self, position: dict[Field, Piece], square: Field, by_side: Side) -> bool:
-		target_x, target_y = square.value
-		for start, piece in position.items():
-			if piece.side is not by_side:
-				continue
-			x, y = start.value
-			dx, dy = target_x - x, target_y - y
+		index = square.value[1] * 8 + square.value[0]
 
-			if piece.piece is PieceType.P:
-				pawn_direction = 1 if by_side is Side.white else -1
-				if abs(dx) == 1 and dy == pawn_direction:
-					return True
-			elif piece.piece is PieceType.k:
-				if (dx, dy) in self._KNIGHT_STEPS:
-					return True
-			elif piece.piece is PieceType.K:
-				if max(abs(dx), abs(dy)) == 1:
-					return True
-			elif piece.piece in (PieceType.R, PieceType.B, PieceType.Q):
-				is_straight = dx == 0 or dy == 0
-				is_diagonal = abs(dx) == abs(dy)
-				if piece.piece is PieceType.R and not is_straight:
-					continue
-				if piece.piece is PieceType.B and not is_diagonal:
-					continue
-				if piece.piece is PieceType.Q and not (is_straight or is_diagonal):
-					continue
-				step_x = (dx > 0) - (dx < 0)
-				step_y = (dy > 0) - (dy < 0)
-				path_x, path_y = x + step_x, y + step_y
-				while (path_x, path_y) != (target_x, target_y):
-					if Field((path_x, path_y)) in position:
-						break
-					path_x += step_x
-					path_y += step_y
-				else:
-					return True
+		pawn_origins = _PAWN_ATTACK_ORIGINS[0 if by_side is Side.white else 1][index]
+		for origin in pawn_origins:
+			piece = position.get(Field((origin % 8, origin // 8)))
+			if piece is not None and piece.side is by_side and piece.piece is PieceType.P:
+				return True
+
+		for origin in _KNIGHT_TARGETS_BY_SQUARE[index]:
+			piece = position.get(Field((origin % 8, origin // 8)))
+			if piece is not None and piece.side is by_side and piece.piece is PieceType.k:
+				return True
+
+		for origin in _KING_TARGETS_BY_SQUARE[index]:
+			piece = position.get(Field((origin % 8, origin // 8)))
+			if piece is not None and piece.side is by_side and piece.piece is PieceType.K:
+				return True
+
+		for ray in _ROOK_RAYS_BY_SQUARE[index]:
+			for origin in ray:
+				piece = position.get(Field((origin % 8, origin // 8)))
+				if piece is not None:
+					if piece.side is by_side and piece.piece in (PieceType.R, PieceType.Q):
+						return True
+					break
+
+		for ray in _BISHOP_RAYS_BY_SQUARE[index]:
+			for origin in ray:
+				piece = position.get(Field((origin % 8, origin // 8)))
+				if piece is not None:
+					if piece.side is by_side and piece.piece in (PieceType.B, PieceType.Q):
+						return True
+					break
 		return False
 
 	def _move(self, start: Field, x: int, y: int, final_rank: int) -> Move:

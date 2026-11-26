@@ -27,7 +27,19 @@ The compatibility-relevant `special` state is stored separately. `special_epochs
 - Rooks, bishops, and queens walk their permitted directions until the board edge or first occupied square.
 - Kings may generate castling when the king and rook are unmoved, intervening squares are empty, and the king is not currently in check. The transit square is checked after a temporary move; ordinary legality filtering checks the destination.
 
-`_search_legal_moves()` filters pseudo-legal moves by temporarily applying each move, testing the cached king square against `_search_is_square_attacked()`, then unmaking the move. Attack detection currently scans active pieces and checks pawn, knight, king, and sliding-piece attacks; sliding checks walk intermediate squares to find blockers.
+`_search_legal_moves()` filters pseudo-legal moves by temporarily applying each move, testing the cached king square against `_search_is_square_attacked()`, then unmaking the move.
+
+## Phase 4 Precomputed Geometry
+
+`engine/core.py` now builds immutable geometry tables at module load:
+
+- Knight and king step targets for every square.
+- Rook and bishop rays for every square.
+- Pawn attack origins for both sides.
+
+Private move generation uses the knight, king, rook, and bishop tables instead of repeatedly applying bounds checks and coordinate offsets. `_search_is_square_attacked()` is target-centric: it inspects nearby pawn, knight, and king origins, then walks only the four rook rays and four bishop rays from the target square. The first occupied square terminates each ray, preserving blocker behavior. The public dictionary-based `_is_square_attacked()` uses the same geometry tables for parity.
+
+The public `Move`, `Piece`, `ChessBoard`, and REST representations remain unchanged. Precomputation is private implementation state and introduces no public packed move values.
 
 The public dictionary implementation remains alongside the compact implementation as a correctness reference. Tests compare legal-move sets, check state, attacks on all board squares, and material evaluation across standard and custom positions.
 
@@ -45,4 +57,8 @@ The engine uses iterative deepening from depth 1 through the requested maximum. 
 
 ## Tests and Benchmark
 
-`tests/test_core.py` checks conversion round trips, parity with the dictionary reference, special-move application and undo, caller-board immutability, and restoration when recursion raises. `scripts/benchmark_search.py` searches fixed positions with the opening book disabled and reports nodes, CPU time, wall time, and nodes per CPU-second. Exact selected moves can differ when equal scores have different ordering; legality and evaluation parity are the stronger invariants.
+`tests/test_core.py` checks conversion round trips, parity with the dictionary reference, special-move application and undo, caller-board immutability, and restoration when recursion raises. The compact and public implementations now share target-centric geometry, and the parity suite checks every square for both attacking sides across standard and custom positions.
+
+`scripts/benchmark_search.py` searches fixed positions with the opening book disabled and reports nodes, CPU time, wall time, and nodes per CPU-second. Exact selected moves can differ when equal scores have different ordering; legality and evaluation parity are the stronger invariants.
+
+For the 2026-11-26 Phase 4 result, the repository depth-4, five-repeat benchmark evaluated 20,757 nodes at a median 9,586 nodes/CPU-second, compared with the recorded pre-geometry baseline of 4,508 nodes/CPU-second. The node count stayed unchanged. Core validation passed 27 tests, and the full suite passed 52 tests with 1 benchmark test skipped.
