@@ -57,6 +57,104 @@ def test_position_key_includes_side_to_move_and_piece_state(started_board):
 	assert white_to_move != engine._position_key(started_board.board, Side.white)
 
 
+def test_search_position_round_trips_starting_board(started_board):
+	engine = ChessEngine(use_opening_book=False)
+	position = engine._to_search_position(started_board.board)
+
+	assert len(position.cells) == 64
+	assert engine._from_search_position(position) == started_board.board
+
+
+def test_search_position_round_trips_piece_types_and_flags():
+	engine = ChessEngine(use_opening_book=False)
+	piece_types = tuple(PieceType)
+	flag_states = ((False, False), (False, True), (True, False), (True, True))
+	position = {
+		list(Field)[index]: Piece(
+			Side.white if index % 2 == 0 else Side.black,
+			piece_type,
+			moved=moved,
+			special=special,
+		)
+		for index, (piece_type, (moved, special)) in enumerate(
+			(piece_type, flags) for piece_type in piece_types for flags in flag_states
+		)
+	}
+
+	compact_position = engine._to_search_position(position)
+
+	assert engine._from_search_position(compact_position) == position
+	assert compact_position.king_squares == [
+		next(
+			field.value[1] * 8 + field.value[0]
+			for field, piece in position.items()
+			if piece.side is side and piece.piece is PieceType.K
+		)
+		for side in (Side.white, Side.black)
+	]
+
+
+def test_compact_search_matches_dictionary_reference():
+	engine = ChessEngine(use_opening_book=False)
+	starting_board = ChessBoard()
+	starting_board.start()
+	pinned = {
+		Field.e1: Piece(Side.white, PieceType.K),
+		Field.e2: Piece(Side.white, PieceType.R),
+		Field.e8: Piece(Side.black, PieceType.R),
+		Field.a8: Piece(Side.black, PieceType.K),
+	}
+	en_passant = {
+		Field.a1: Piece(Side.white, PieceType.K),
+		Field.h8: Piece(Side.black, PieceType.K),
+		Field.e5: Piece(Side.white, PieceType.P),
+		Field.d5: Piece(Side.black, PieceType.P, moved=True, special=True),
+	}
+	castling = {
+		Field.e1: Piece(Side.white, PieceType.K),
+		Field.h1: Piece(Side.white, PieceType.R),
+		Field.e8: Piece(Side.black, PieceType.K),
+	}
+	promotion = {
+		Field.a1: Piece(Side.white, PieceType.K),
+		Field.h8: Piece(Side.black, PieceType.K),
+		Field.b7: Piece(Side.white, PieceType.P),
+		Field.a8: Piece(Side.black, PieceType.R),
+	}
+	positions = [
+		(starting_board.board, Side.white),
+		(pinned, Side.white),
+		(en_passant, Side.white),
+		(castling, Side.white),
+		(promotion, Side.white),
+		({Field.e1: Piece(Side.white, PieceType.K)}, Side.black),
+	]
+
+	for board, side in positions:
+		compact = engine._to_search_position(board)
+		reference_moves = {
+			(move.start, move.end, move.promotion)
+			for move in engine._legal_moves(board, side)
+		}
+		compact_moves = {
+			(move.start, move.end, move.promotion)
+			for move in engine._search_legal_moves(compact, side)
+		}
+
+		assert compact_moves == reference_moves
+		assert engine._search_evaluate(compact) == engine._evaluate(board)
+		for checked_side in Side:
+			assert engine._search_is_in_check(compact, checked_side) == engine._is_in_check(
+				board, checked_side
+			)
+			for square in Field:
+				index = square.value[1] * 8 + square.value[0]
+				for attacking_side in Side:
+					assert engine._search_is_square_attacked(
+						compact, index, attacking_side
+					) == engine._is_square_attacked(board, square, attacking_side)
+
+
 def test_starting_position_has_20_legal_moves_and_validates_moves(started_board):
 	engine = ChessEngine()
 
@@ -212,10 +310,70 @@ def test_make_unmake_matches_apply_and_restores_position(position, notation):
 		assert (piece.piece, piece.moved, piece.special) == original_states[id(piece)]
 
 
+def test_compact_move_application_matches_reference_and_unmakes():
+	engine = ChessEngine(use_opening_book=False)
+	cases = [
+		(
+			{
+				Field.e1: Piece(Side.white, PieceType.K),
+				Field.e8: Piece(Side.black, PieceType.K),
+				Field.e2: Piece(Side.white, PieceType.P),
+			},
+			"e2e4",
+		),
+		(
+			{
+				Field.e1: Piece(Side.white, PieceType.K),
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.a1: Piece(Side.white, PieceType.R),
+				Field.a8: Piece(Side.black, PieceType.P),
+			},
+			"a1a8",
+		),
+		(
+			{
+				Field.a1: Piece(Side.white, PieceType.K),
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.e5: Piece(Side.white, PieceType.P),
+				Field.d5: Piece(Side.black, PieceType.P, moved=True, special=True),
+			},
+			"e5d6",
+		),
+		(
+			{
+				Field.e1: Piece(Side.white, PieceType.K),
+				Field.h1: Piece(Side.white, PieceType.R),
+				Field.e8: Piece(Side.black, PieceType.K),
+			},
+			"e1g1",
+		),
+		(
+			{
+				Field.a1: Piece(Side.white, PieceType.K),
+				Field.h8: Piece(Side.black, PieceType.K),
+				Field.b7: Piece(Side.white, PieceType.P),
+			},
+			"b7b8q",
+		),
+	]
+
+	for board, notation in cases:
+		compact = engine._to_search_position(board)
+		original_state = (compact.cells.copy(), compact.piece_squares.copy(), compact.king_squares.copy())
+		move = Move.from_string(notation)
+		expected = engine._apply(board, move)
+
+		undo = engine._search_make_move(compact, move)
+		assert engine._from_search_position(compact) == expected
+		engine._search_unmake_move(compact, undo)
+
+		assert (compact.cells, compact.piece_squares, compact.king_squares) == original_state
+
+
 def test_search_restores_position_when_recursive_search_raises(started_board, monkeypatch):
 	class CapturingEngine(ChessEngine):
-		def _copy_position(self, position):
-			self.search_position = super()._copy_position(position)
+		def _to_search_position(self, position):
+			self.search_position = super()._to_search_position(position)
 			return self.search_position
 
 	engine = CapturingEngine(max_depth=2, time_limit=5, use_opening_book=False)
@@ -238,7 +396,7 @@ def test_search_restores_position_when_recursive_search_raises(started_board, mo
 
 	assert tuple(
 		(field, piece.side, piece.piece, piece.moved, piece.special)
-		for field, piece in engine.search_position.items()
+		for field, piece in engine._from_search_position(engine.search_position).items()
 	) == original_position
 
 
