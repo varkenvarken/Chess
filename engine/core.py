@@ -29,14 +29,43 @@ class _MoveUndo:
 class _SearchPosition:
 	cells: list[int]
 	piece_squares: list[int]
+	square_indices: list[int]
 	king_squares: list[int]
+	special_epoch: int
+	# A square's special flag is active only when its saved epoch matches this one.
+	special_epochs: list[int]
+
+	def iter_squares(self) -> Iterator[int]:
+		# Tombstones preserve dictionary order without shifting later entries on capture.
+		for square in self.piece_squares:
+			if square >= 0:
+				yield square
 
 
 @dataclass(slots=True)
 class _SearchUndo:
-	cells: list[int]
-	piece_squares: list[int]
-	king_squares: list[int]
+	start: int
+	end: int
+	start_index: int
+	end_index: int
+	start_code: int
+	end_code: int
+	victim_square: int
+	victim_index: int
+	victim_code: int
+	rook_start: int
+	rook_index: int
+	rook_code: int
+	rook_end: int
+	rook_end_code: int
+	piece_squares_length: int
+	king_squares: tuple[int, int]
+	special_epoch: int
+	start_special: int
+	end_special: int
+	victim_special: int
+	rook_special: int
+	rook_end_special: int
 
 
 class ChessEngine:
@@ -68,7 +97,6 @@ class ChessEngine:
 	_PIECE_MASK = 0b000111
 	_BLACK_MASK = 0b001000
 	_MOVED_MASK = 0b010000
-	_SPECIAL_MASK = 0b100000
 	_FIELDS_BY_SQUARE = tuple(Field((square % 8, square // 8)) for square in range(64))
 
 	def __init__(
@@ -126,6 +154,7 @@ class ChessEngine:
 		started_at = monotonic()
 		metrics = SearchMetrics()
 		try:
+			# Search mutates this compact copy, never the public board or its pieces.
 			position = self._to_search_position(board.board)
 			moves = list(self._search_legal_moves(position, side))
 			if not moves:
@@ -240,7 +269,9 @@ class ChessEngine:
 	def _to_search_position(cls, position: dict[Field, Piece]) -> _SearchPosition:
 		cells = [0] * 64
 		piece_squares: list[int] = []
+		square_indices = [-1] * 64
 		king_squares = [-1, -1]
+		special_epochs = [0] * 64
 		for field, piece in position.items():
 			x, y = field.value
 			square = y * 8 + x
@@ -249,20 +280,29 @@ class ChessEngine:
 				code |= cls._BLACK_MASK
 			if piece.moved:
 				code |= cls._MOVED_MASK
-			if piece.special:
-				code |= cls._SPECIAL_MASK
 			cells[square] = code
+			# Retain public mapping order so search keeps its existing move-order tie breaks.
+			square_indices[square] = len(piece_squares)
 			piece_squares.append(square)
+			if piece.special:
+				special_epochs[square] = 1
 			if piece.piece is PieceType.K:
 				king_index = 0 if piece.side is Side.white else 1
 				if king_squares[king_index] == -1:
 					king_squares[king_index] = square
-		return _SearchPosition(cells, piece_squares, king_squares)
+		return _SearchPosition(
+			cells,
+			piece_squares,
+			square_indices,
+			king_squares,
+			1,
+			special_epochs,
+		)
 
 	@classmethod
 	def _from_search_position(cls, position: _SearchPosition) -> dict[Field, Piece]:
 		board: dict[Field, Piece] = {}
-		for square in position.piece_squares:
+		for square in position.iter_squares():
 			code = position.cells[square]
 			if not code:
 				continue
@@ -270,9 +310,13 @@ class ChessEngine:
 				Side.black if code & cls._BLACK_MASK else Side.white,
 				cls._CODE_PIECES[code & cls._PIECE_MASK],
 				moved=bool(code & cls._MOVED_MASK),
-				special=bool(code & cls._SPECIAL_MASK),
+				special=position.special_epochs[square] == position.special_epoch,
 			)
 		return board
+
+	@staticmethod
+	def _search_is_special(position: _SearchPosition, square: int) -> bool:
+		return position.special_epochs[square] == position.special_epoch
 
 	@classmethod
 	def _search_piece_side(cls, code: int) -> Side:
@@ -308,12 +352,13 @@ class ChessEngine:
 				next_king_square = self._search_square(move.end) if self._search_square(move.start) == king_square else king_square
 				is_attacked = self._search_is_square_attacked(position, next_king_square, attacking_side)
 			finally:
+				# Restore before the generator yields or propagates an exception.
 				self._search_unmake_move(position, undo)
 			if not is_attacked:
 				yield move
 
 	def _search_pseudo_legal_moves(self, position: _SearchPosition, side: Side) -> Iterator[Move]:
-		for start in position.piece_squares:
+		for start in position.iter_squares():
 			piece_code = position.cells[start]
 			if not piece_code or self._search_piece_side(piece_code) is not side:
 				continue
@@ -344,7 +389,7 @@ class ChessEngine:
 							and self._search_piece_side(victim) is not side
 							and self._search_piece_type(victim) is PieceType.P
 							and victim & self._MOVED_MASK
-							and victim & self._SPECIAL_MASK
+							and self._search_is_special(position, y * 8 + target_x)
 						):
 							yield Move(self._FIELDS_BY_SQUARE[start], self._FIELDS_BY_SQUARE[target_square])
 				continue
@@ -410,20 +455,16 @@ class ChessEngine:
 				continue
 
 			transit_square = home_rank * 8 + (5 if king_side else 3)
-			transit = _SearchPosition(
-				position.cells.copy(),
-				position.piece_squares.copy(),
-				position.king_squares.copy(),
+			transit_move = Move(
+				self._FIELDS_BY_SQUARE[king_start],
+				self._FIELDS_BY_SQUARE[transit_square],
 			)
-			transit.cells[king_start] = 0
-			transit.cells[transit_square] = self._PIECE_CODES[PieceType.K] | (
-				self._BLACK_MASK if side is Side.black else 0
-			) | self._MOVED_MASK
-			transit.piece_squares.remove(king_start)
-			transit.piece_squares.append(transit_square)
-			transit.king_squares[0 if side is Side.white else 1] = transit_square
-			if self._search_is_square_attacked(transit, transit_square, attacking_side):
-				continue
+			undo = self._search_make_move(position, transit_move)
+			try:
+				if self._search_is_square_attacked(position, transit_square, attacking_side):
+					continue
+			finally:
+				self._search_unmake_move(position, undo)
 
 			destination = home_rank * 8 + (6 if king_side else 2)
 			yield Move(self._FIELDS_BY_SQUARE[king_start], self._FIELDS_BY_SQUARE[destination])
@@ -450,7 +491,7 @@ class ChessEngine:
 		by_side: Side,
 	) -> bool:
 		target_x, target_y = square % 8, square // 8
-		for start in position.piece_squares:
+		for start in position.iter_squares():
 			code = position.cells[start]
 			if not code or self._search_piece_side(code) is not by_side:
 				continue
@@ -503,18 +544,13 @@ class ChessEngine:
 			return self.MATE_SCORE
 
 		score = 0
-		for square in position.piece_squares:
+		for square in position.iter_squares():
 			code = position.cells[square]
 			value = self.PIECE_VALUES[self._search_piece_type(code)]
 			score += value if code & self._BLACK_MASK else -value
 		return score
 
 	def _search_make_move(self, position: _SearchPosition, move: Move) -> _SearchUndo:
-		undo = _SearchUndo(
-			position.cells.copy(),
-			position.piece_squares.copy(),
-			position.king_squares.copy(),
-		)
 		start = self._search_square(move.start)
 		end = self._search_square(move.end)
 		piece_code = position.cells[start]
@@ -527,42 +563,75 @@ class ChessEngine:
 		)
 		is_capture = position.cells[end] != 0
 		is_en_passant = piece_type is PieceType.P and start_x != end_x and position.cells[end] == 0
-		for square in position.piece_squares:
-			position.cells[square] &= ~self._SPECIAL_MASK
+		victim_square = start_y * 8 + end_x if is_en_passant else -1
+		king_side = end_x > start_x
+		rook_start = start_y * 8 + (7 if king_side else 0) if is_castling else -1
+		rook_end = start_y * 8 + (5 if king_side else 3) if is_castling else -1
+		rook_code = position.cells[rook_start] if is_castling else 0
+		start_index = position.square_indices[start]
+		end_index = position.square_indices[end]
+		victim_index = position.square_indices[victim_square] if is_en_passant else -1
+		rook_index = position.square_indices[rook_start] if is_castling else -1
+		# Capture only the bounded state this move can change, not the full position.
+		undo = _SearchUndo(
+			start,
+			end,
+			start_index,
+			end_index,
+			position.cells[start],
+			position.cells[end],
+			victim_square,
+			victim_index,
+			position.cells[victim_square] if is_en_passant else 0,
+			rook_start,
+			rook_index,
+			rook_code,
+			rook_end,
+			position.cells[rook_end] if is_castling else 0,
+			len(position.piece_squares),
+			(position.king_squares[0], position.king_squares[1]),
+			position.special_epoch,
+			position.special_epochs[start],
+			position.special_epochs[end],
+			position.special_epochs[victim_square] if is_en_passant else 0,
+			position.special_epochs[rook_start] if is_castling else 0,
+			position.special_epochs[rook_end] if is_castling else 0,
+		)
+		# A new epoch expires every previous special marker without scanning the board.
+		position.special_epoch += 1
 
-		piece_code = position.cells[start] | self._MOVED_MASK
-		piece_code &= ~self._SPECIAL_MASK
-		if is_castling or is_pawn_double_step:
-			piece_code |= self._SPECIAL_MASK
+		piece_code |= self._MOVED_MASK
 		if move.promotion is not None:
 			piece_code = (piece_code & ~self._PIECE_MASK) | self._PIECE_CODES[move.promotion]
 
 		position.cells[start] = 0
-		position.piece_squares.remove(start)
+		position.special_epochs[start] = 0
+		self._search_remove_square(position, start)
 		if is_en_passant:
-			victim_square = start_y * 8 + end_x
 			position.cells[victim_square] = 0
-			position.piece_squares.remove(victim_square)
+			position.special_epochs[victim_square] = 0
+			self._search_remove_square(position, victim_square)
 		position.cells[end] = piece_code
+		position.special_epochs[end] = (
+			position.special_epoch if is_castling or is_pawn_double_step else 0
+		)
 		if not is_capture:
-			position.piece_squares.append(end)
+			self._search_append_square(position, end)
 
 		if is_castling:
-			king_side = end_x > start_x
-			rook_start = start_y * 8 + (7 if king_side else 0)
-			rook_end = start_y * 8 + (5 if king_side else 3)
-			rook_code = position.cells[rook_start]
 			position.cells[rook_start] = 0
-			position.piece_squares.remove(rook_start)
-			position.cells[rook_end] = (rook_code | self._MOVED_MASK) & ~self._SPECIAL_MASK
-			position.piece_squares.append(rook_end)
+			position.special_epochs[rook_start] = 0
+			self._search_remove_square(position, rook_start)
+			position.cells[rook_end] = rook_code | self._MOVED_MASK
+			position.special_epochs[rook_end] = 0
+			self._search_append_square(position, rook_end)
 
-		if piece_type is PieceType.K:
-			king_index = 0 if self._search_piece_side(piece_code) is Side.white else 1
+		king_index = 0 if self._search_piece_side(piece_code) is Side.white else 1
+		if piece_type is PieceType.K and position.king_squares[king_index] == start:
 			position.king_squares[king_index] = next(
 				(
 					square
-					for square in position.piece_squares
+					for square in position.iter_squares()
 					if position.cells[square] & self._PIECE_MASK == self._PIECE_CODES[PieceType.K]
 					and bool(position.cells[square] & self._BLACK_MASK) == (king_index == 1)
 				),
@@ -571,10 +640,45 @@ class ChessEngine:
 		return undo
 
 	@staticmethod
+	def _search_remove_square(position: _SearchPosition, square: int) -> None:
+		position.piece_squares[position.square_indices[square]] = -1
+		position.square_indices[square] = -1
+
+	@staticmethod
+	def _search_append_square(position: _SearchPosition, square: int) -> None:
+		position.square_indices[square] = len(position.piece_squares)
+		position.piece_squares.append(square)
+
+	@staticmethod
 	def _search_unmake_move(position: _SearchPosition, undo: _SearchUndo) -> None:
-		position.cells[:] = undo.cells
-		position.piece_squares[:] = undo.piece_squares
+		position.cells[undo.start] = undo.start_code
+		position.cells[undo.end] = undo.end_code
+		position.square_indices[undo.start] = undo.start_index
+		position.square_indices[undo.end] = undo.end_index
+		if undo.start_index >= 0:
+			position.piece_squares[undo.start_index] = undo.start
+		if undo.end_index >= 0:
+			position.piece_squares[undo.end_index] = undo.end
+		if undo.victim_square >= 0:
+			position.cells[undo.victim_square] = undo.victim_code
+			position.square_indices[undo.victim_square] = undo.victim_index
+			position.piece_squares[undo.victim_index] = undo.victim_square
+		if undo.rook_start >= 0:
+			position.cells[undo.rook_start] = undo.rook_code
+			position.square_indices[undo.rook_start] = undo.rook_index
+			position.piece_squares[undo.rook_index] = undo.rook_start
+			position.cells[undo.rook_end] = undo.rook_end_code
+			position.square_indices[undo.rook_end] = -1
+		position.special_epochs[undo.start] = undo.start_special
+		position.special_epochs[undo.end] = undo.end_special
+		if undo.victim_square >= 0:
+			position.special_epochs[undo.victim_square] = undo.victim_special
+		if undo.rook_start >= 0:
+			position.special_epochs[undo.rook_start] = undo.rook_special
+			position.special_epochs[undo.rook_end] = undo.rook_end_special
+		del position.piece_squares[undo.piece_squares_length :]
 		position.king_squares[:] = undo.king_squares
+		position.special_epoch = undo.special_epoch
 
 	def _minimax(
 		self,
