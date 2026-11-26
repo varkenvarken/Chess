@@ -359,7 +359,14 @@ def test_compact_move_application_matches_reference_and_unmakes():
 
 	for board, notation in cases:
 		compact = engine._to_search_position(board)
-		original_state = (compact.cells.copy(), compact.piece_squares.copy(), compact.king_squares.copy())
+		original_state = (
+			compact.cells.copy(),
+			compact.piece_squares.copy(),
+			compact.square_indices.copy(),
+			compact.king_squares.copy(),
+			compact.special_epoch,
+			compact.special_epochs.copy(),
+		)
 		move = Move.from_string(notation)
 		expected = engine._apply(board, move)
 
@@ -367,7 +374,14 @@ def test_compact_move_application_matches_reference_and_unmakes():
 		assert engine._from_search_position(compact) == expected
 		engine._search_unmake_move(compact, undo)
 
-		assert (compact.cells, compact.piece_squares, compact.king_squares) == original_state
+		assert (
+			compact.cells,
+			compact.piece_squares,
+			compact.square_indices,
+			compact.king_squares,
+			compact.special_epoch,
+			compact.special_epochs,
+		) == original_state
 
 
 def test_search_restores_position_when_recursive_search_raises(started_board, monkeypatch):
