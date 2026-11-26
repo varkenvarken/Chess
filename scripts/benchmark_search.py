@@ -1,7 +1,7 @@
 """Repeatable fixed-position search benchmark (independent of the opening book).
 
 Run from the repository root, for example:
-    python scripts/benchmark_search.py --depth 4 --repeats 5
+    python -m scripts.benchmark_search --depth 4 --repeats 5
 
 The reported nodes/second uses process CPU time, so it is less sensitive to
 other processes than wall-clock throughput. Search output is suppressed to
