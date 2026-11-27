@@ -4,8 +4,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from random import choice
-from threading import local
+from threading import Event, local
 from time import monotonic
+from typing import Callable
 
 from engine.data import ChessBoard, Field, Move, Piece, PieceType, SearchMetrics, Side
 
@@ -281,6 +282,10 @@ class ChessEngine:
 		*,
 		max_depth: int | None = None,
 		time_limit: float | None = None,
+		stop_event: Event | None = None,
+		progress_callback: Callable[[int, Move, int, SearchMetrics], None] | None = None,
+		search_moves: tuple[Move, ...] | None = None,
+		use_opening_book: bool = True,
 	) -> Move | None:
 		"""Return the best move found before the configured search limits."""
 		search_max_depth = self.max_depth if max_depth is None else max_depth
@@ -292,13 +297,20 @@ class ChessEngine:
 
 		started_at = monotonic()
 		metrics = SearchMetrics()
+		self._call_state.stop_event = stop_event
 		try:
 			# Search mutates this compact copy, never the public board or its pieces.
 			position = self._to_search_position(board.board)
 			moves = list(self._search_legal_moves(position, side))
+			if search_moves is not None:
+				moves = [move for move in moves if move in search_moves]
 			if not moves:
 				return None
-			book_moves = self._opening_book.get(self._position_key(board.board, side), [])
+			book_moves = (
+				self._opening_book.get(self._position_key(board.board, side), [])
+				if use_opening_book
+				else []
+			)
 			available_book_moves = [move for move in book_moves if move in moves]
 			if available_book_moves:
 				return choice(available_book_moves)
@@ -344,14 +356,19 @@ class ChessEngine:
 					if iteration_pv:
 						principal_variation = iteration_pv
 						best_move = principal_variation[0]
-					promotion = best_move.promotion.value.lower() if best_move.promotion is not None else ""
-					print(f"Depth {depth}: {best_move.start.name}{best_move.end.name}{promotion}")
+					metrics.time_seconds = monotonic() - started_at
+					if progress_callback is None:
+						promotion = best_move.promotion.value.lower() if best_move.promotion is not None else ""
+						print(f"Depth {depth}: {best_move.start.name}{best_move.end.name}{promotion}")
+					else:
+						progress_callback(depth, best_move, int(iteration_score), metrics)
 				except _SearchTimeout:
 					break
 			return best_move
 		finally:
 			metrics.time_seconds = monotonic() - started_at
 			self._call_state.metrics = metrics
+			self._call_state.stop_event = None
 
 	def _load_opening_book(self) -> dict[tuple[object, ...], list[Move]]:
 		"""Load and validate the opening-book moves from the bundled text file."""
@@ -1104,8 +1121,9 @@ class ChessEngine:
 		return score
 
 	def _check_time(self, deadline: float) -> None:
-		"""Stop search when the monotonic deadline has been reached."""
-		if monotonic() >= deadline:
+		"""Stop search when cancelled or when its monotonic deadline is reached."""
+		stop_event = getattr(self._call_state, "stop_event", None)
+		if (stop_event is not None and stop_event.is_set()) or monotonic() >= deadline:
 			raise _SearchTimeout
 
 	@staticmethod

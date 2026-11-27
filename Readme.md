@@ -22,6 +22,14 @@ python -m profiling.sampling replay --pstats profile.bin
 
 The script plays up to the requested number of half-moves, printing each move and its search metrics. It uses `CHESS_ENGINE_MAX_DEPTH` and `CHESS_ENGINE_TIME_LIMIT` for the same defaults as the server. Pass `--no-opening-book` to make it search every move; `--plys` is also accepted as an alias for `--plies`.
 
+## UCI engine
+
+The separate UCI application reuses the core engine and can be launched with
+`python -m uci`. For a local match between two engine instances, run
+`python scripts/uci_match.py`. See the [UCI user manual](./uci-manual.md) for
+usage and [implementation details](./uci-implementation.md) for protocol and
+search behavior.
+
 When starting a game, set its search time limit (seconds) and maximum depth in the interface. Leave either field blank to use `CHESS_ENGINE_TIME_LIMIT` (default `1.0`) or `CHESS_ENGINE_MAX_DEPTH` (default `3`). The `POST /api/games` endpoint accepts the same settings as `time_limit` and `max_depth`.
 
 The engine loads its short opening book from [engine/opening_book.txt](./engine/opening_book.txt) at startup. Each line names an opening and lists its moves in UCI coordinate notation; the engine randomly selects a legal book continuation and returns to search once the position is no longer in the book.

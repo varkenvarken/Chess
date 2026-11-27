@@ -3,3 +3,4 @@
 profile_*
 .coverage
 coverage.json
+lichessbot/*
