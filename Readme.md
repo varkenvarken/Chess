@@ -22,6 +22,16 @@ python -m profiling.sampling replay --pstats profile.bin
 
 The script plays up to the requested number of half-moves, printing each move and its search metrics. It uses `CHESS_ENGINE_MAX_DEPTH` and `CHESS_ENGINE_TIME_LIMIT` for the same defaults as the server. Pass `--no-opening-book` to make it search every move; `--plys` is also accepted as an alias for `--plies`.
 
+Alternatively, for line-by-line profiling decorate interesting function with @profile and use:
+```bash
+CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runengine.py --no-opening-book --plies 8
+python -m line_profiler -rtmz profile_output.lprof
+```
+
+```bash
+python -m cProfile -o /tmp/chess-search-profile.out -m scripts.benchmark_search --depth 3 --repeats 1 --warmups 1
+```
+
 ## UCI engine
 
 The separate UCI application reuses the core engine and can be launched with
@@ -34,15 +44,13 @@ When starting a game, set its search time limit (seconds) and maximum depth in t
 
 The engine loads its short opening book from [engine/opening_book.txt](./engine/opening_book.txt) at startup. Each line names an opening and lists its moves in UCI coordinate notation; the engine randomly selects a legal book continuation and returns to search once the position is no longer in the book.
 
-Alternatively, for line-by-line profiling decorate interesting function with @profile and use:
-```bash
-CHESS_ENGINE_MAX_DEPTH=10 CHESS_ENGINE_TIME_LIMIT=1 LINE_PROFILE=1 python runengine.py --no-opening-book --plies 8
-python -m line_profiler -rtmz profile_output.lprof
-```
+### Testing with a GUI that talks UCI
 
 ```bash
-python -m cProfile -o /tmp/chess-search-profile.out -m scripts.benchmark_search --depth 3 --repeats 1 --warmups 1
+cd ~/Downloads/PythonEasyChessGUI/Python-Easy-Chess-GUI-2.9.0
+../bin/python python_easy_chess_gui.py
 ```
+
 ## Tests
 
 Install the test dependencies and run the suite with:
@@ -71,7 +79,7 @@ configured to discover tests in `tests/` with pytest.
 
 - [x] frontend: list of moves should be a scrolling panel
 
-- [ ] core: stale mate detection, both by having no moves that leave the king safe, or based on repeated same positions
+- [x] core: stale mate detection, both by having no moves that leave the king safe, or based on repeated same positions
 
 - [x] core: tiny opening book, just a few openings along the center, and just a few plies deep. For this we should have a way to hash the current board state, find possible moves, and select one at random.
 
